@@ -2,69 +2,14 @@
 
 declare(strict_types=1);
 
+use App\Models\Doctor;
 use App\Models\Proposal;
+use App\Models\ProposalItem;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 
 uses(RefreshDatabase::class);
 
-beforeEach(function (): void {
-    config()->set('formulary.review_secret', 'kft-secret-2026');
-});
-
-it('authenticates KFT session with valid passcode and rejects invalid or empty secret', function (): void {
-    // 1. Empty secret payload rejected with 422
-    $responseEmpty = $this->postJson(route('recap.auth'), [
-        'secret' => '',
-    ]);
-    $responseEmpty->assertStatus(422)
-        ->assertJsonValidationErrors(['secret']);
-
-    // 2. Wrong passcode rejected with 422
-    $responseWrong = $this->postJson(route('recap.auth'), [
-        'secret' => 'wrong-passcode',
-    ]);
-    $responseWrong->assertStatus(422)
-        ->assertJsonValidationErrors(['secret']);
-
-    // 3. Empty configured secret in config rejected with 422
-    config()->set('formulary.review_secret', '');
-    $responseNoConfig = $this->postJson(route('recap.auth'), [
-        'secret' => 'any-passcode',
-    ]);
-    $responseNoConfig->assertStatus(422)
-        ->assertJsonValidationErrors(['secret']);
-
-    config()->set('formulary.review_secret', 'kft-secret-2026');
-
-    // 4. Valid secret with reviewer name
-    $responseSuccess = $this->postJson(route('recap.auth'), [
-        'secret' => 'kft-secret-2026',
-        'reviewer_name' => 'apt. Siti Rahma, S.Farm',
-    ]);
-    $responseSuccess->assertOk()
-        ->assertJson([
-            'success' => true,
-            'reviewer_name' => 'apt. Siti Rahma, S.Farm',
-        ]);
-
-    expect(session('kft_authenticated'))->toBeTrue()
-        ->and(session('reviewer_name'))->toBe('apt. Siti Rahma, S.Farm');
-
-    // 5. Valid secret with default reviewer name when omitted
-    $responseDefault = $this->postJson(route('recap.auth'), [
-        'secret' => 'kft-secret-2026',
-    ]);
-    $responseDefault->assertOk()
-        ->assertJson([
-            'success' => true,
-            'reviewer_name' => 'Tim Farmasi',
-        ]);
-
-    expect(session('kft_authenticated'))->toBeTrue()
-        ->and(session('reviewer_name'))->toBe('Tim Farmasi');
-});
-
-it('denies unauthenticated review update requests with 403 forbidden', function (): void {
+it('denies unauthenticated or doctor review update requests with 403', function (): void {
     $proposal = Proposal::create([
         'doctor_name' => 'dr. Budi',
         'proposal_date' => '2026-11-17',
@@ -74,14 +19,19 @@ it('denies unauthenticated review update requests with 403 forbidden', function 
         'medicine_name' => 'Paracetamol 500mg',
     ]);
 
-    $response = $this->patchJson(route('proposals.items.review', $item), [
-        'review_status' => 'approved',
-    ]);
+    // Unauthenticated
+    $this->patchJson(route('proposals.items.review', $item), [
+        'review_status' => ProposalItem::STATUS_DISETUJUI,
+    ])->assertUnauthorized();
 
-    $response->assertForbidden();
+    // Doctor session
+    $doctor = Doctor::factory()->create();
+    $this->actingAsDoctor($doctor)->patchJson(route('proposals.items.review', $item), [
+        'review_status' => ProposalItem::STATUS_DISETUJUI,
+    ])->assertForbidden();
 });
 
-it('updates review status and notes when authenticated in KFT session', function (): void {
+it('updates review status (4 v2.0.0 statuses), review_notes, vendor_notes, apol_price, and principle_offer_price when authenticated as admin', function (): void {
     $proposal = Proposal::create([
         'doctor_name' => 'dr. Budi',
         'proposal_date' => '2026-11-17',
@@ -91,15 +41,13 @@ it('updates review status and notes when authenticated in KFT session', function
         'medicine_name' => 'Paracetamol 500mg',
     ]);
 
-    $statuses = ['approved', 'rejected', 'substituted', 'pending'];
-
-    foreach ($statuses as $status) {
-        $response = $this->withSession([
-            'kft_authenticated' => true,
-            'reviewer_name' => 'apt. Siti Rahma',
-        ])->patchJson(route('proposals.items.review', $item), [
+    foreach (ProposalItem::STATUSES as $status) {
+        $response = $this->actingAsAdmin('apt. Siti Rahma')->patchJson(route('proposals.items.review', $item), [
             'review_status' => $status,
             'review_notes' => "Status diubah menjadi {$status}",
+            'vendor_notes' => 'Mohon penawaran harga terbaik',
+            'apol_price' => 12500.5,
+            'principle_offer_price' => 11200,
         ]);
 
         $response->assertOk()
@@ -109,109 +57,98 @@ it('updates review status and notes when authenticated in KFT session', function
                     'id' => $item->id,
                     'review_status' => $status,
                     'review_notes' => "Status diubah menjadi {$status}",
+                    'vendor_notes' => 'Mohon penawaran harga terbaik',
                     'reviewer_name' => 'apt. Siti Rahma',
                 ],
             ]);
 
-        expect($item->fresh()->review_status)->toBe($status)
-            ->and($item->fresh()->reviewed_at)->not->toBeNull()
-            ->and($item->fresh()->reviewer_name)->toBe('apt. Siti Rahma');
+        $fresh = $item->fresh();
+        expect($fresh->review_status)->toBe($status)
+            ->and((float) $fresh->apol_price)->toBe(12500.50)
+            ->and((float) $fresh->principle_offer_price)->toBe(11200.00)
+            ->and($fresh->reviewed_at)->not->toBeNull()
+            ->and($fresh->reviewer_name)->toBe('apt. Siti Rahma');
     }
 });
 
-it('validates maximum 2000 characters for review_notes and allowed values for review_status', function (): void {
-    $proposal = Proposal::create([
-        'doctor_name' => 'dr. Budi',
-        'proposal_date' => '2026-11-17',
-        'period_year' => 2026,
+it('propagates apol_price to same active_ingredient and principle_offer_price/vendor_notes to same medicine and principal in the same period_year', function (): void {
+    $p2026a = Proposal::create(['doctor_name' => 'dr. A', 'proposal_date' => '2026-05-01', 'period_year' => 2026]);
+    $itemTarget = $p2026a->items()->create([
+        'medicine_name' => 'Cefixime 100 Mg',
+        'active_ingredient' => 'Cefixime Trihydrate',
+        'principal_name' => 'Dexa',
     ]);
-    $item = $proposal->items()->create([
-        'medicine_name' => 'Paracetamol 500mg',
-    ]);
-
-    // Invalid status
-    $responseInvalidStatus = $this->withSession([
-        'kft_authenticated' => true,
-        'reviewer_name' => 'Tim Farmasi',
-    ])->patchJson(route('proposals.items.review', $item), [
-        'review_status' => 'invalid_status',
-    ]);
-    $responseInvalidStatus->assertStatus(422)
-        ->assertJsonValidationErrors(['review_status']);
-
-    // Missing status
-    $responseMissingStatus = $this->withSession([
-        'kft_authenticated' => true,
-        'reviewer_name' => 'Tim Farmasi',
-    ])->patchJson(route('proposals.items.review', $item), []);
-    $responseMissingStatus->assertStatus(422)
-        ->assertJsonValidationErrors(['review_status']);
-
-    // Notes exceeds 2000 characters
-    $responseTooLong = $this->withSession([
-        'kft_authenticated' => true,
-        'reviewer_name' => 'Tim Farmasi',
-    ])->patchJson(route('proposals.items.review', $item), [
-        'review_status' => 'approved',
-        'review_notes' => str_repeat('A', 2001),
-    ]);
-    $responseTooLong->assertStatus(422)
-        ->assertJsonValidationErrors(['review_notes']);
-
-    // Notes exactly 2000 characters passes
-    $responseExact2000 = $this->withSession([
-        'kft_authenticated' => true,
-        'reviewer_name' => 'Tim Farmasi',
-    ])->patchJson(route('proposals.items.review', $item), [
-        'review_status' => 'approved',
-        'review_notes' => str_repeat('A', 2000),
-    ]);
-    $responseExact2000->assertOk();
-    expect(strlen($item->fresh()->review_notes))->toBe(2000);
-});
-
-it('normalizes excessive whitespace in review_notes and saves empty notes as null', function (): void {
-    $proposal = Proposal::create([
-        'doctor_name' => 'dr. Budi',
-        'proposal_date' => '2026-11-17',
-        'period_year' => 2026,
-    ]);
-    $item = $proposal->items()->create([
-        'medicine_name' => 'Paracetamol 500mg',
+    $itemSameIngredientDiffMed = $p2026a->items()->create([
+        'medicine_name' => 'Cefspan 100 Mg',
+        'active_ingredient' => 'cefixime trihydrate',
+        'principal_name' => 'Kalbe',
     ]);
 
-    // Collapses whitespace
-    $this->withSession([
-        'kft_authenticated' => true,
-        'reviewer_name' => 'Tim Farmasi',
-    ])->patchJson(route('proposals.items.review', $item), [
-        'review_status' => 'approved',
-        'review_notes' => "  Disetujui   dengan \n  catatan  khusus  ",
-    ])->assertOk();
+    $p2026b = Proposal::create(['doctor_name' => 'dr. B', 'proposal_date' => '2026-05-02', 'period_year' => 2026]);
+    $itemSameMedAndPrincipal = $p2026b->items()->create([
+        'medicine_name' => 'cefixime 100 mg',
+        'active_ingredient' => 'Cefixime Trihydrate',
+        'principal_name' => 'dexa',
+    ]);
+    $itemSameMedDiffPrincipal = $p2026b->items()->create([
+        'medicine_name' => 'Cefixime 100 Mg',
+        'active_ingredient' => 'Cefixime Trihydrate',
+        'principal_name' => 'Sanbe',
+    ]);
 
-    expect($item->fresh()->review_notes)->toBe('Disetujui dengan catatan khusus');
+    $p2025 = Proposal::create(['doctor_name' => 'dr. C', 'proposal_date' => '2025-05-01', 'period_year' => 2025]);
+    $itemPrevYear = $p2025->items()->create([
+        'medicine_name' => 'Cefixime 100 Mg',
+        'active_ingredient' => 'Cefixime Trihydrate',
+        'principal_name' => 'Dexa',
+    ]);
 
-    // Blank string saved as null
-    $this->withSession([
-        'kft_authenticated' => true,
-        'reviewer_name' => 'Tim Farmasi',
-    ])->patchJson(route('proposals.items.review', $item), [
-        'review_status' => 'pending',
-        'review_notes' => '   ',
-    ])->assertOk();
-
-    expect($item->fresh()->review_notes)->toBeNull();
-});
-
-it('handles KFT logout by clearing session variables', function (): void {
-    $response = $this->withSession([
-        'kft_authenticated' => true,
-        'reviewer_name' => 'apt. Siti Rahma',
-    ])->postJson(route('recap.logout'));
+    $response = $this->actingAsAdmin()->patchJson(route('proposals.items.review', $itemTarget), [
+        'review_status' => ProposalItem::STATUS_DIPERTIMBANGKAN,
+        'apol_price' => 15000,
+        'principle_offer_price' => 13500,
+        'vendor_notes' => 'Diskon 10% untuk pengadaan RS',
+        'apply_apol_to_same_ingredient' => true,
+        'apply_price_to_same_medicine' => true,
+    ]);
 
     $response->assertOk()
-        ->assertJson(['success' => true]);
+        ->assertJson([
+            'success' => true,
+            'propagated_apol_count' => 3,
+            'propagated_medicine_count' => 1,
+        ]);
 
-    expect(session('kft_authenticated'))->toBeNull()
-        ->and(session('reviewer_name'))->toBeNull();
+    // Same active_ingredient in 2026 gets apol_price
+    expect((float) $itemSameIngredientDiffMed->fresh()->apol_price)->toBe(15000.0)
+        ->and($itemSameIngredientDiffMed->fresh()->principle_offer_price)->toBeNull()
+        ->and((float) $itemSameMedAndPrincipal->fresh()->apol_price)->toBe(15000.0)
+        ->and((float) $itemSameMedAndPrincipal->fresh()->principle_offer_price)->toBe(13500.0)
+        ->and($itemSameMedAndPrincipal->fresh()->vendor_notes)->toBe('Diskon 10% untuk pengadaan RS')
+        ->and((float) $itemSameMedDiffPrincipal->fresh()->apol_price)->toBe(15000.0)
+        ->and($itemSameMedDiffPrincipal->fresh()->principle_offer_price)->toBeNull()
+        // Previous year must NOT be touched
+        ->and($itemPrevYear->fresh()->apol_price)->toBeNull()
+        ->and($itemPrevYear->fresh()->principle_offer_price)->toBeNull();
+});
+
+it('validates review_status values, numeric prices, and max 2000 chars on review_notes', function (): void {
+    $proposal = Proposal::create([
+        'doctor_name' => 'dr. Budi',
+        'proposal_date' => '2026-11-17',
+        'period_year' => 2026,
+    ]);
+    $item = $proposal->items()->create([
+        'medicine_name' => 'Paracetamol 500mg',
+    ]);
+
+    $this->actingAsAdmin()->patchJson(route('proposals.items.review', $item), [
+        'review_status' => 'approved', // legacy status rejected in v2.0.0
+    ])->assertStatus(422)->assertJsonValidationErrors(['review_status']);
+
+    $this->actingAsAdmin()->patchJson(route('proposals.items.review', $item), [
+        'review_status' => ProposalItem::STATUS_DISETUJUI,
+        'apol_price' => -100,
+        'review_notes' => str_repeat('A', 2001),
+    ])->assertStatus(422)->assertJsonValidationErrors(['apol_price', 'review_notes']);
 });

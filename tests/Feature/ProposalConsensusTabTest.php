@@ -7,6 +7,10 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 
 uses(RefreshDatabase::class);
 
+beforeEach(function (): void {
+    $this->actingAsAdmin();
+});
+
 it('renders the consensus tab with metrics and switches between items and consensus tabs', function (): void {
     $p1 = Proposal::create(['doctor_name' => 'dr. Budi Sp.An', 'proposal_date' => '2026-11-01', 'period_year' => 2026]);
     $p1->items()->create(['medicine_name' => 'Diarvit 100 Mg Tab', 'principal_name' => 'Novell', 'clinical_justification' => 'Justifikasi A']);
@@ -17,8 +21,8 @@ it('renders the consensus tab with metrics and switches between items and consen
     // Default tab is items
     $this->get(route('proposals.index'))
         ->assertOk()
-        ->assertSee('Daftar Usulan Item (Tabel)')
-        ->assertSee('Analitik Konsensus Obat')
+        ->assertSee('Daftar Obat Keseluruhan')
+        ->assertSee('Analitik Konsensus')
         ->assertSee('tab=consensus', false);
 
     // Consensus tab renders consensus view data

@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Database\Seeders;
 
 use Illuminate\Database\Console\Seeds\WithoutModelEvents;
@@ -14,9 +16,7 @@ class DatabaseSeeder extends Seeder
      */
     public function run(): void
     {
-        $this->call([
-            ReferenceMedicineSeeder::class,
-            FormulariumDataSeeder::class,
-        ]);
+        // Data master (doctors, principals, medicines) disinkronkan langsung
+        // dari database SIMRS sik2 melalui perintah: php artisan formulary:sync-sik2
     }
 }

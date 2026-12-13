@@ -7,9 +7,11 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 
 uses(RefreshDatabase::class);
 
-it('displays flattened proposal items and filters by period_year, doctor, principal, date range, and search keyword', function (): void {
-    config(['formulary.feed_token' => 'secret-feed-token-2026']);
+beforeEach(function (): void {
+    $this->actingAsAdmin();
+});
 
+it('displays flattened proposal items and filters by period_year, doctor, principal, availability, and search keyword including active_ingredient', function (): void {
     $p2025 = Proposal::create([
         'doctor_name' => 'dr. Lama Sp.PD',
         'proposal_date' => '2025-11-10',
@@ -22,7 +24,12 @@ it('displays flattened proposal items and filters by period_year, doctor, princi
         'proposal_date' => '2026-11-02',
         'period_year' => 2026,
     ]);
-    $p2026a->items()->create(['medicine_name' => 'Anazinc Sirup', 'principal_name' => 'Guardian']);
+    $p2026a->items()->create([
+        'sik2_medicine_code' => 'SIMRS-101',
+        'medicine_name' => 'Anazinc Sirup',
+        'active_ingredient' => 'Zinc Sulfate',
+        'principal_name' => 'Guardian',
+    ]);
 
     $p2026b = Proposal::create([
         'doctor_name' => 'dr. Budi Sp.An',
@@ -32,6 +39,7 @@ it('displays flattened proposal items and filters by period_year, doctor, princi
     ]);
     $p2026b->items()->create([
         'medicine_name' => 'Norevell 250 Ml',
+        'active_ingredient' => 'Norepinephrine',
         'principal_name' => 'Novell',
         'clinical_justification' => 'Keunggulan stabilitas infus',
     ]);
@@ -39,14 +47,10 @@ it('displays flattened proposal items and filters by period_year, doctor, princi
     $this->get(route('proposals.index'))
         ->assertOk()
         ->assertSee('Alasan Klinis')
-        ->assertSee('Catatan Pengusul')
         ->assertSee('Obat Arsip 2025')
         ->assertSee('Anazinc Sirup')
         ->assertSee('Norevell 250 Ml')
-        ->assertSee('Keunggulan stabilitas infus')
-        ->assertSee('Catatan dokter anestesi terkait premedikasi')
-        ->assertSee('=IMPORTDATA(', false)
-        ->assertSee('secret-feed-token-2026', false);
+        ->assertSee('Keunggulan stabilitas infus');
 
     $this->get(route('proposals.index', ['period_year' => 2026]))
         ->assertOk()
@@ -64,10 +68,10 @@ it('displays flattened proposal items and filters by period_year, doctor, princi
         ->assertSee('Anazinc Sirup')
         ->assertDontSee('Norevell 250 Ml');
 
-    $this->get(route('proposals.index', ['search' => 'Norevell']))
+    $this->get(route('proposals.index', ['search' => 'Zinc Sulfate']))
         ->assertOk()
-        ->assertSee('Norevell 250 Ml')
-        ->assertDontSee('Anazinc Sirup');
+        ->assertSee('Anazinc Sirup')
+        ->assertDontSee('Norevell 250 Ml');
 });
 
 it('renders custom select components instead of native select tags for doctor and principal filters', function (): void {

@@ -8,6 +8,10 @@ use OpenSpout\Reader\XLSX\Reader;
 
 uses(RefreshDatabase::class);
 
+beforeEach(function (): void {
+    $this->actingAsAdmin();
+});
+
 it('sorts proposal recap items by doctor, medicine, date, and principal with whitelist protection', function (): void {
     // p1: older date (2026-11-01), doctor 'dr. Ahmad', medicine 'Zithromax', principal 'Pfizer'
     $p1 = Proposal::create(['doctor_name' => 'dr. Ahmad', 'proposal_date' => '2026-11-01', 'period_year' => 2026]);
@@ -58,6 +62,11 @@ it('sorts proposal recap items by doctor, medicine, date, and principal with whi
     $respCreatedAsc = $this->get(route('proposals.index', ['sort_by' => 'created_at', 'sort_dir' => 'asc']))->assertOk();
     expect($respCreatedAsc->viewData('items')->count())->toBe(2);
 
+    // 7b. Sort by v2.0.0 price & active_ingredient columns
+    foreach (['active_ingredient', 'base_price', 'purchase_price', 'apol_price', 'principle_offer_price'] as $col) {
+        $this->get(route('proposals.index', ['sort_by' => $col, 'sort_dir' => 'asc']))->assertOk();
+    }
+
     // 8. Malicious sort_by falls back safely to default order (date desc: Zaidan before Ahmad)
     $respMalicious = $this->get(route('proposals.index', ['sort_by' => 'id;DROP TABLE proposals;--', 'sort_dir' => 'asc']))
         ->assertOk();
@@ -67,31 +76,15 @@ it('sorts proposal recap items by doctor, medicine, date, and principal with whi
     expect(strpos($tableMalicious, 'dr. Zaidan'))->toBeLessThan(strpos($tableMalicious, 'dr. Ahmad'));
 });
 
-it('ensures live csv export ignores sort_by and stays chronological default', function (): void {
-    config(['formulary.feed_token' => 'secret-test-token']);
-
+it('ensures batch xlsx export respects active sorting filters', function (): void {
     $p1 = Proposal::create(['doctor_name' => 'dr. Ahmad', 'proposal_date' => '2026-11-01', 'period_year' => 2026]);
     $p1->items()->create(['medicine_name' => 'Zithromax', 'principal_name' => 'Pfizer']);
 
     $p2 = Proposal::create(['doctor_name' => 'dr. Zaidan', 'proposal_date' => '2026-11-10', 'period_year' => 2026]);
     $p2->items()->create(['medicine_name' => 'Amoxicillin', 'principal_name' => 'Sanbe']);
 
-    // Even with sort_by=doctor&sort_dir=asc, CSV must stay in chronological default (date desc: Zaidan before Ahmad)
-    $resp = $this->get('/exports/proposals.csv?token=secret-test-token&sort_by=doctor&sort_dir=asc')->assertOk();
-    $csv = $resp->streamedContent();
-
-    expect(strpos($csv, 'dr. Zaidan'))->toBeLessThan(strpos($csv, 'dr. Ahmad'));
-});
-
-it('ensures xlsx export respects active sorting filters', function (): void {
-    $p1 = Proposal::create(['doctor_name' => 'dr. Ahmad', 'proposal_date' => '2026-11-01', 'period_year' => 2026]);
-    $p1->items()->create(['medicine_name' => 'Zithromax', 'principal_name' => 'Pfizer']);
-
-    $p2 = Proposal::create(['doctor_name' => 'dr. Zaidan', 'proposal_date' => '2026-11-10', 'period_year' => 2026]);
-    $p2->items()->create(['medicine_name' => 'Amoxicillin', 'principal_name' => 'Sanbe']);
-
-    // XLSX with sort_by=medicine&sort_dir=desc should have Zithromax before Amoxicillin
-    $resp = $this->get(route('exports.proposals.xlsx', ['sort_by' => 'medicine', 'sort_dir' => 'desc']))->assertOk();
+    // XLSX with sort_by=medicine&sort_dir=desc should have Zithromax before Amoxicillin on sheet 1
+    $resp = $this->get(route('exports.batch.xlsx', ['sort_by' => 'medicine', 'sort_dir' => 'desc', 'scope' => 'all']))->assertOk();
 
     $tmpFile = tempnam(sys_get_temp_dir(), 'test_xlsx_sort_').'.xlsx';
     file_put_contents($tmpFile, $resp->streamedContent());
@@ -101,10 +94,13 @@ it('ensures xlsx export respects active sorting filters', function (): void {
 
     $medicines = [];
     foreach ($reader->getSheetIterator() as $sheet) {
+        if ($sheet->getName() !== 'Daftar Obat') {
+            continue;
+        }
         foreach ($sheet->getRowIterator() as $row) {
             $cells = $row->toArray();
-            if (isset($cells[4]) && in_array($cells[4], ['Amoxicillin', 'Zithromax'], true)) {
-                $medicines[] = (string) $cells[4];
+            if (isset($cells[3]) && in_array($cells[3], ['Amoxicillin', 'Zithromax'], true)) {
+                $medicines[] = (string) $cells[3];
             }
         }
     }

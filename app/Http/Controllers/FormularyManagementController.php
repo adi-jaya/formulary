@@ -1,0 +1,314 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Http\Controllers;
+
+use App\Http\Requests\UpdateFormularyPeriodRequest;
+use App\Models\Doctor;
+use App\Models\DoctorPasscode;
+use App\Models\FormularyPeriod;
+use App\Models\Medicine;
+use App\Models\Principal;
+use App\Services\FormularySessionService;
+use App\Services\PasscodeService;
+use App\Services\Sik2SyncService;
+use App\Support\TextNormalizer;
+use Carbon\Carbon;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\View\View;
+use Throwable;
+
+class FormularyManagementController extends Controller
+{
+    /**
+     * @var array<int, string>
+     */
+    private const array INDONESIAN_MONTHS = [
+        1 => 'Januari',
+        2 => 'Februari',
+        3 => 'Maret',
+        4 => 'April',
+        5 => 'Mei',
+        6 => 'Juni',
+        7 => 'Juli',
+        8 => 'Agustus',
+        9 => 'September',
+        10 => 'Oktober',
+        11 => 'November',
+        12 => 'Desember',
+    ];
+
+    public function index(Request $request, PasscodeService $passcodeService): View
+    {
+        $now = Carbon::now('Asia/Jakarta');
+        $yearParam = $request->query('year');
+
+        $selectedYear = (is_numeric($yearParam) && (int) $yearParam >= 2024 && (int) $yearParam <= 2100)
+            ? (int) $yearParam
+            : ((int) (FormularyPeriod::query()->orderByDesc('period_year')->value('period_year') ?? $now->year));
+
+        $period = FormularyPeriod::query()->firstOrCreate(
+            ['period_year' => $selectedYear],
+            [
+                'open_month' => $now->month,
+                'is_open' => false,
+                'updated_by' => 'Sistem',
+            ]
+        );
+
+        $liveStatus = $this->resolveLiveStatus($period, $now);
+
+        $syncStats = [
+            'active_doctors_count' => Doctor::query()->where('is_active', true)->count(),
+            'active_medicines_count' => Medicine::query()->where('is_active', true)->count(),
+            'principals_count' => Principal::query()->count(),
+            'last_synced_at' => $this->resolveLastSyncedAt(),
+        ];
+
+        $search = TextNormalizer::collapseWhitespace((string) $request->query('search', ''));
+        $statusFilter = (string) $request->query('status', 'all');
+        if (! in_array($statusFilter, ['all', 'has_passcode', 'no_passcode', 'submitted'], true)) {
+            $statusFilter = 'all';
+        }
+
+        $doctorQuery = Doctor::query()
+            ->where('is_active', true)
+            ->with([
+                'passcodes' => fn ($q) => $q->where('period_year', $selectedYear),
+                'proposals' => fn ($q) => $q->where('period_year', $selectedYear)->withCount('items'),
+            ])
+            ->orderBy('name');
+
+        if ($search !== '') {
+            $escaped = addcslashes($search, '%_');
+            $doctorQuery->where(function ($q) use ($escaped): void {
+                $q->where('name', 'like', "%{$escaped}%")
+                    ->orWhere('specialty', 'like', "%{$escaped}%");
+            });
+        }
+
+        if ($statusFilter === 'has_passcode') {
+            $doctorQuery->whereHas('passcodes', fn ($q) => $q->where('period_year', $selectedYear));
+        } elseif ($statusFilter === 'no_passcode') {
+            $doctorQuery->whereDoesntHave('passcodes', fn ($q) => $q->where('period_year', $selectedYear));
+        } elseif ($statusFilter === 'submitted') {
+            $doctorQuery->whereHas('proposals', fn ($q) => $q->where('period_year', $selectedYear));
+        }
+
+        $doctors = $doctorQuery->get();
+
+        /** @var array<int, string> $waMessagesMap */
+        $waMessagesMap = [];
+
+        $doctorRows = $doctors->map(function (Doctor $doctor) use ($passcodeService, $period, &$waMessagesMap): array {
+            $passcode = $doctor->passcodes->first();
+            $proposal = $doctor->proposals->first();
+            $plainCode = $passcode !== null ? $passcodeService->decryptCode($passcode) : null;
+            $waMessage = $passcode !== null ? $passcodeService->buildWhatsappMessage($doctor, $passcode, $period) : null;
+            $waUrl = $waMessage !== null ? $passcodeService->buildWhatsappUrl($doctor, $waMessage) : null;
+
+            if ($waMessage !== null) {
+                $waMessagesMap[(int) $doctor->id] = $waMessage;
+            }
+
+            return [
+                'doctor' => $doctor,
+                'passcode' => $passcode,
+                'plain_code' => $plainCode,
+                'wa_message' => $waMessage,
+                'wa_url' => $waUrl,
+                'has_submitted' => $proposal !== null,
+                'submitted_items_count' => $proposal !== null ? (int) $proposal->items_count : 0,
+            ];
+        })->all();
+
+        $availableYears = collect(range($now->year - 1, $now->year + 2))
+            ->merge(FormularyPeriod::query()->pluck('period_year'))
+            ->push($selectedYear)
+            ->map(fn ($y) => (int) $y)
+            ->unique()
+            ->sortDesc()
+            ->values()
+            ->all();
+
+        return view('management.index', [
+            'period' => $period,
+            'selectedYear' => $selectedYear,
+            'availableYears' => $availableYears,
+            'months' => self::INDONESIAN_MONTHS,
+            'liveStatus' => $liveStatus,
+            'syncStats' => $syncStats,
+            'doctorRows' => $doctorRows,
+            'waMessagesMap' => $waMessagesMap,
+            'filters' => [
+                'search' => $search,
+                'status' => $statusFilter,
+            ],
+        ]);
+    }
+
+    public function updatePeriod(
+        UpdateFormularyPeriodRequest $request,
+        FormularySessionService $session
+    ): RedirectResponse {
+        $validated = $request->validated();
+        $periodYear = (int) $validated['period_year'];
+        $openMonth = (int) $validated['open_month'];
+        $isOpen = (bool) $validated['is_open'];
+
+        DB::transaction(function () use ($periodYear, $openMonth, $isOpen, $session, $request): void {
+            FormularyPeriod::query()->updateOrCreate(
+                ['period_year' => $periodYear],
+                [
+                    'open_month' => $openMonth,
+                    'is_open' => $isOpen,
+                    'updated_by' => $session->reviewerName($request),
+                ]
+            );
+
+            DoctorPasscode::query()
+                ->where('period_year', $periodYear)
+                ->update(['open_month' => $openMonth]);
+        });
+
+        $monthName = self::INDONESIAN_MONTHS[$openMonth] ?? (string) $openMonth;
+        $stateText = $isOpen ? 'Dibuka' : 'Ditutup';
+
+        return redirect()
+            ->route('management.index', ['year' => $periodYear])
+            ->with('status', "Pengaturan periode {$monthName} {$periodYear} ({$stateText}) berhasil disimpan.");
+    }
+
+    public function generateAllPasscodes(Request $request, PasscodeService $passcodeService): RedirectResponse
+    {
+        $validated = $request->validate([
+            'period_year' => ['required', 'integer', 'min:2024', 'max:2100'],
+        ]);
+
+        $periodYear = (int) $validated['period_year'];
+        $now = Carbon::now('Asia/Jakarta');
+
+        $period = FormularyPeriod::query()->firstOrCreate(
+            ['period_year' => $periodYear],
+            [
+                'open_month' => $now->month,
+                'is_open' => false,
+                'updated_by' => 'Sistem',
+            ]
+        );
+
+        $result = $passcodeService->generateForAllActiveDoctors($periodYear, (int) $period->open_month);
+
+        return redirect()
+            ->route('management.index', ['year' => $periodYear])
+            ->with('status', "Berhasil membuat {$result['created']} passcode baru ({$result['skipped']} dokter sudah memiliki passcode).");
+    }
+
+    public function regeneratePasscode(
+        Request $request,
+        Doctor $doctor,
+        PasscodeService $passcodeService
+    ): RedirectResponse {
+        $validated = $request->validate([
+            'period_year' => ['required', 'integer', 'min:2024', 'max:2100'],
+        ]);
+
+        $periodYear = (int) $validated['period_year'];
+        $now = Carbon::now('Asia/Jakarta');
+
+        $period = FormularyPeriod::query()->firstOrCreate(
+            ['period_year' => $periodYear],
+            [
+                'open_month' => $now->month,
+                'is_open' => false,
+                'updated_by' => 'Sistem',
+            ]
+        );
+
+        $passcodeService->regenerateForDoctor($doctor, $periodYear, (int) $period->open_month);
+
+        return redirect()
+            ->route('management.index', ['year' => $periodYear])
+            ->with('status', "Passcode baru untuk {$doctor->name} berhasil dibuat.");
+    }
+
+    public function syncSik2(Request $request, Sik2SyncService $syncService): RedirectResponse
+    {
+        $yearParam = $request->input('period_year');
+        $redirectParams = is_numeric($yearParam) ? ['year' => (int) $yearParam] : [];
+
+        try {
+            $result = $syncService->syncAll();
+
+            return redirect()
+                ->route('management.index', $redirectParams)
+                ->with('status', sprintf(
+                    'Sinkronisasi SIMRS (sik2) berhasil: %d dokter, %d principle, dan %d obat aktif.',
+                    $result['doctors'],
+                    $result['principals'],
+                    $result['medicines']
+                ));
+        } catch (Throwable $e) {
+            return redirect()
+                ->route('management.index', $redirectParams)
+                ->with('error', "Sinkronisasi SIMRS gagal: {$e->getMessage()}");
+        }
+    }
+
+    /**
+     * @return array{type: string, label: string}
+     */
+    private function resolveLiveStatus(FormularyPeriod $period, Carbon $now): array
+    {
+        $monthName = self::INDONESIAN_MONTHS[(int) $period->open_month] ?? (string) $period->open_month;
+
+        if ($now->year === (int) $period->period_year && $now->month === (int) $period->open_month && $period->is_open) {
+            return [
+                'type' => 'active',
+                'label' => 'AKTIF — Dokter dapat mengisi formulir sekarang',
+            ];
+        }
+
+        if (
+            $now->year < (int) $period->period_year
+            || ($now->year === (int) $period->period_year && $now->month < (int) $period->open_month)
+        ) {
+            return [
+                'type' => 'scheduled',
+                'label' => "Terjadwal untuk {$monthName} {$period->period_year} — Saat ini belum dibuka bagi dokter",
+            ];
+        }
+
+        if ($now->year === (int) $period->period_year && $now->month === (int) $period->open_month && ! $period->is_open) {
+            return [
+                'type' => 'closed',
+                'label' => "Ditutup Manual — Formulir {$monthName} {$period->period_year} sedang tidak dibuka",
+            ];
+        }
+
+        return [
+            'type' => 'ended',
+            'label' => "Periode {$monthName} {$period->period_year} telah berlalu (Dokter pengusul hanya mode baca)",
+        ];
+    }
+
+    private function resolveLastSyncedAt(): ?Carbon
+    {
+        $timestamps = array_filter([
+            Doctor::query()->max('synced_at'),
+            Medicine::query()->max('synced_at'),
+            Principal::query()->max('synced_at'),
+        ]);
+
+        if ($timestamps === []) {
+            return null;
+        }
+
+        rsort($timestamps);
+
+        return Carbon::parse((string) $timestamps[0])->timezone('Asia/Jakarta');
+    }
+}

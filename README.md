@@ -1,51 +1,52 @@
 # Sistem Usulan Obat Formularium RS
 ### RS Aisyiyah Siti Fatimah Tulangan • Komite Farmasi dan Terapi (KFT)
 
-Aplikasi web mandiri (*standalone*) berbasis **Laravel 12**, **Blade**, **Alpine.js**, dan **Tailwind CSS v4** dengan basis data **SQLite WAL Mode** untuk pengumpulan dan penelaahan usulan obat tahunan dari para DPJP (Dokter Penanggung Jawab Pelayanan) tanpa hambatan login (*zero-friction*), dilengkapi dashboard rekapitulasi real-time, analitik konsensus sidang KFT, modul penelaahan farmasi berbasis passcode, integrasi real-time Google Sheets Webhook (< 2 detik) via Laravel 12 `defer()`, serta ekspor spreadsheet berformat siap cetak.
+Aplikasi web mandiri (*standalone*) berbasis **Laravel 12**, **Blade**, **Alpine.js**, dan **Tailwind CSS v4** dengan basis data **SQLite WAL Mode** yang terintegrasi secara *read-only* dengan database SIMRS **MySQL `sik2`**. Sistem ini mengelola pengumpulan usulan obat tahunan oleh DPJP (1x pengajuan per dokter per periode), gerbang otentikasi passcode 6-digit berbasis peran (Admin KFT & Dokter), pengelolaan periode & passcode, penelaahan KFT beserta penetapan harga (APOL & penawaran principle), hingga ekspor spreadsheet Excel dual-mode yang siap dibagikan ke vendor maupun untuk rapat KFT.
 
 ---
 
-## Fitur Utama
+## Fitur Utama (`v2.0.0`)
 
-- **Zero-Friction Doctor Proposal Form (`/`):**
-  - **Bebas Akses (No Auth):** Dokter dapat langsung mengajukan obat tanpa perlu membuat akun atau login PIN.
-  - **Searchable Combobox Dokter:** Terhubung langsung ke REST API `portalsifast` dengan sistem fallback bertingkat (Cache 12 Jam $\rightarrow$ API $\rightarrow$ Snapshot JSON Lokal $\rightarrow$ Pengetikan Dokter Manual).
-  - **Dynamic Medicine Repeater:** Mengusulkan 1 hingga 50 obat dalam satu kali pengiriman formulir secara atomik.
-  - **Self-Learning Autocomplete:** Rekomendasi nama obat & pabrikan menggabungkan kamus referensi RS (~206 obat) dengan riwayat usulan terbaru secara *case-insensitive*.
-  - **Principle Auto-Fill:** Memilih obat dari saran otomatis mengisi nama principle/pabrikan pasangannya tanpa mengunci kebebasan dokter.
-  - **Pintasan Cepat & UX Mobile:** Auto-save draf formulir lokal (`localStorage`), pemulihan otomatis, pintasan keyboard `Ctrl+Enter` / `Cmd+Enter`, auto-focus baris baru, penghitung kuota 2.000 karakter, dan floating action bar ramah smartphone (`env(safe-area-inset-bottom)` & deteksi virtual keyboard).
-  - **Idempotency Lock & Atomic Transaction:** Transaksi master-detail dibungkus `DB::transaction()` dan dilindungi hash SHA-256 di cache selama 15 detik untuk mencegah duplikasi akibat double-click atau retry jaringan lambat.
-  - **Safe Form Recovery:** Validasi gagal mengembalikan seluruh baris obat tanpa terpotong berkat isolasi data JSON script carrier.
+- **Gerbang Passcode 6-Digit Berbasis Peran (`/gate`):**
+  - **Otentikasi Terpadu:** Seluruh aplikasi dilindungi gerbang passcode 6-digit (`POST /auth/passcode`, `throttle:15,1`) tanpa manajemen akun/email yang rumit.
+  - **Admin / KFT (`FORMULARY_ADMIN_PASSCODE`):** Mendapat akses penuh ke Dashboard Rekapitulasi 4-Tab, Manajemen Periode & Passcode (`/management`), Telaah & Penetapan Harga, serta Export Excel Dual-Mode.
+  - **Dokter DPJP (`DoctorPasscode`):** Setiap dokter memiliki passcode 6-digit unik per tahun periode. Sebelum bulan buka periode atau saat sakelar periode nonaktif (`is_open = false`), login dokter ditolak dengan pesan jadwal. Saat periode buka dan belum mengajukan, dokter diarahkan ke formulir usulan (`GET /`); setelah mengajukan (atau setelah bulan buka berakhir), dokter mendapat akses *read-only* ke rekapitulasi usulannya sendiri.
 
-- **Dashboard Rekapitulasi Real-Time (`/recap`):**
-  - **Segmented Dual-Tab Navigation:** Navigasi cepat antara Tab Daftar Usulan (`tab=items`) dan Tab Konsensus Sidang KFT (`tab=consensus`) dengan preservasi filter aktif.
-  - **Interactive Multi-Column Ordering:** Pengurutan kolom tabel interaktif (Tanggal, Periode, Dokter, Obat, Principle, Waktu Input) secara ASC/DESC via komponen `<x-table-sort-header>` dengan strict whitelist mapping dan deterministic tie-breaker.
-  - **Filter Multi-Dimensi:** Tahun Periode (chip cepat), Status Telaah, Dokter, Principle (menggunakan komponen kustom `<x-custom-select>` dengan navigasi keyboard), Rentang Tanggal, dan Pencarian Bebas.
-  - **Paginasi Responsif:** Paginasi 25 baris responsif dengan mempertahankan parameter filter dan sorting.
+- **Sinkronisasi Master SIMRS `sik2` (`formulary:sync-sik2`):**
+  - Menarik data master langsung dari database MySQL **read-only** `sik2`:
+    - **Dokter (`doctors`):** `dokter` LEFT JOIN `spesialis` (menyimpan `sik2_code`, `name`, `specialty`, dan nomor HP ternormalisasi).
+    - **Principle (`principals`):** `industrifarmasi` dengan normalisasi awalan badan usaha & alias pabrikan.
+    - **Obat Aktif Non-Alkes (`medicines`):** `databarang` LEFT JOIN `industrifarmasi` (`status = '1'`, mengecualikan kode jenis alkes/BHP pada `excluded_medicine_type_codes`, memetakan harga dasar `dasar`, harga beli `h_beli`, dan bahan aktif `letak_barang`).
+  - Terjadwal otomatis dua kali sehari (`06:00` & `18:00` WIB) dan dapat dipicu manual dari halaman Manajemen Admin.
 
-- **Analitik Konsensus Usulan Obat Sidang KFT (`tab=consensus`):**
-  - **Two-Stage Hybrid Aggregation:** Agregasi obat berdasarkan jumlah dukungan DPJP unik (`ProposalConsensusQuery`), menampilkan peringkat usulan terbanyak.
-  - **Kartu Metrik KPI Konsensus:** Ringkasan instan Total Obat Diusulkan, Usulan Konsensus (≥ 2 Dokter), dan Rekor Dukungan Tertinggi.
-  - **Accordion Komparasi DPJP:** Penelusuran rincian perbandingan klinis antar-dokter, spesialisasi/klinik, variasi principle, serta alasan justifikasi medis dalam kartu interaktif.
-  - **Quick Filter Chip:** Opsi 1-klik untuk memfilter *"Semua Usulan"* vs *"Hanya Usulan Konsensus (≥ 2 Dokter)"*.
+- **Manajemen Periode & Passcode Admin (`/management`):**
+  - Mengatur tahun periode aktif, bulan buka usulan (`open_month`), dan sakelar aktif/nonaktif penerimaan usulan.
+  - Generate massal passcode 6-digit untuk dokter aktif yang belum memiliki passcode pada periode terpilih, serta regenerasi passcode per dokter (otomatis membatalkan passcode lama).
+  - Salin pesan undangan WhatsApp atau buka langsung tautan `wa.me` berbasis nomor telepon terstandarisasi (`628xxx`).
 
-- **Modul Telaah KFT Farmasi:**
-  - **Otorisasi Sesi Berbasis Passcode:** Akses telaah diamankan dengan shared passcode (`FORMULARY_REVIEW_SECRET`) dan proteksi rate limiter `throttle:10,1` tanpa beban manajemen akun pengguna yang rumit.
-  - **Mutasi Status & Catatan Telaah:** Apoteker dapat menetapkan status telaah (*Pending*, *Disetujui*, *Ditolak*, atau *Substitusi Formularium*) beserta catatan pertimbangan KFT melalui modal interaktif inline.
-  - **Transparansi Klinis Terbuka:** Seluruh dokter dan staf dapat melihat badge status telaah dan catatan pertimbangan KFT secara transparan di dashboard tanpa perlu login.
+- **Formulir Usulan Dokter 1x/Periode (`/`):**
+  - **Identitas & Tanggal Server-Side:** Nama dokter dan tanggal usulan (`Asia/Jakarta`) terkunci otomatis dari sesi aktif; sistem menolak duplikasi pengajuan dokter dalam satu tahun periode melalui *partial unique index* SQLite dan transaksi DB.
+  - **Dynamic Medicine Repeater (1–50 Obat):** Mendukung input **Nama Obat**, **Bahan Aktif**, **Principle**, dan **Alasan Klinis**, dilengkapi deteksi duplikat nama obat real-time dalam satu pengiriman.
+  - **Autocomplete Hibrida & Lencana Status:** Menampilkan penanda **"Ada di SIMRS"** (dari tabel `medicines`) dan lencana anonim **"Sudah Diusulkan"** (tanpa membocorkan identitas dokter lain).
+  - **Popup Konfirmasi Komitmen:** Sebelum pengiriman final, dokter melihat ringkasan daftar obat dan wajib menyetujui pernyataan komitmen pengajuan 1x per periode.
+  - **UX Mobile & Auto-Save:** Draf lokal (`formulary_draft_v2_{doctorId}_{periodYear}`), `Ctrl/Cmd+Enter` submit, auto-focus baris baru, counter 2.000 karakter, dan floating bar ramah smartphone.
 
-- **Integrasi Spreadsheet & Real-Time Webhook:**
-  - **Real-Time Push ke Google Sheets (< 2 Detik):** Memanfaatkan Laravel 12 `defer()` pada Controller untuk memicu HTTP POST 12 kolom kanonikal ke Webhook Google Apps Script secara instan pasca-transaksi tanpa membebani waktu tunggu dokter.
-  - **Tooling Diagnostik Webhook (`formulary:test-webhook`):** Pengujian otomatis ketersediaan endpoint, deteksi isu hak akses Google Web App (302 redirect login / 401 unauthorized), serta pengujian respon ping-pong shared secret.
-  - **Bulk Reconciliation CLI (`formulary:sync-sheets`):** Perintah sinkronisasi massal seluruh data historis ke Google Sheets dengan opsi pembersihan lembar kerja (`--clear`) dan filter tahun (`--year`).
-  - **Live CSV Feed Ber-Token (Safeguard 8-Kolom vs 12-Kolom Opt-in):** URL CSV feed publik diamankan dengan `hash_equals()`. Kontrak default 8 kolom lama tetap dipertahankan untuk mencegah error `#REF!` formula spill di spreadsheet yang sudah berjalan, sementara 12 kolom kanonikal dibuka via parameter opt-in `&include_review=1`.
-  - **Unduh Excel Berformat (`.xlsx`):** Dibuat menggunakan engine ringan `openspout/openspout` dengan streaming memori rendah (< 10 MB), header hijau zamrud RS (`#065F46`), teks tebal putih, dan border terukur rapi.
-  - **Anti-Formula Injection OWASP:** Sanitasi otomatis karakter formula berbahaya (`=`, `+`, `-`, `@`, `|`, `%`) dengan pemotongan leading whitespace.
+- **Dashboard Rekapitulasi Berbasis Peran (`/recap`):**
+  - **Tampilan Dokter (Terisolasi & Bebas Harga):** Dokter hanya melihat usulannya sendiri, dapat memfilter tahun periode, dan dapat **Menambah / Mengedit / Menghapus** item yang masih berstatus `pending` selama berada dalam bulan buka (`full` access). Seluruh kolom harga dan catatan vendor disembunyikan total.
+  - **Tampilan Admin KFT (4 Tab + Multi-Dimensi):**
+    - `Daftar Obat Keseluruhan` (`items`), `Sudah Tersedia di SIMRS` (`available`), `Belum Tersedia di SIMRS` (`unavailable`), dan `Analitik Konsensus` (`consensus`).
+    - Filter tahun periode, status telaah (`Menunggu Telaah`, `Disetujui`, `Ditolak`, `Dipertimbangkan`), ketersediaan SIMRS, dokter, principle, rentang tanggal, dan pencarian teks (termasuk bahan aktif).
+    - Sorting multi-kolom interaktif (`<x-table-sort-header>`) termasuk kolom harga (`Harga Dasar`, `Harga Beli`, `Harga APOL`, `Harga Penawaran`).
+    - Lencana jumlah pengusul unik untuk obat yang diusulkan oleh lebih dari 1 dokter.
 
-- **Tooling Operasional & Otomatisasi IT:**
-  - **Hot-Backup Atomic SQLite:** Perintah `formulary:backup` menggunakan query native SQLite `VACUUM INTO` untuk pencadangan konsisten tanpa risiko file lock WAL, lengkap dengan rotasi otomatis 30 hari.
-  - **Sinkronisasi Direktori Dokter Otomatis:** Perintah `formulary:sync-doctors` untuk memperbarui cache dan snapshot direktori dokter Portal Sifast secara terjadwal (pukul 06:00 & 18:00 WIB).
-  - **Normalisasi Principle Historis:** Perintah `formulary:normalize-principals` untuk membersihkan awalan badan usaha (PT/CV) dan pemetaan alias pabrikan secara aman dengan dukungan mode simulasi `--dry-run`.
+- **Telaah KFT, Harga Principle & Bulk Propagation (`PATCH /proposals/items/{item}/review`):**
+  - Penetapan 4 status baku (`pending`, `disetujui`, `ditolak`, `dipertimbangkan`), `review_notes` internal, `vendor_notes` untuk principle, `apol_price`, dan `principle_offer_price`.
+  - **Bulk Propagation Transaksional:** Opsi menyebarkan `apol_price` ke seluruh item dengan `active_ingredient` yang sama, dan menyebarkan `principle_offer_price` ke seluruh item dengan `medicine_name` yang sama pada periode terkait.
+
+- **Export Excel Dual-Mode (Admin Only):**
+  - **Batch Periode (`GET /exports/batch.xlsx`):** Workbook OpenSpout ber-style hijau zamrud RS (`#065F46`) dengan 3 sheet (`Daftar Obat`, `Belum Tersedia di SIMRS`, `Sudah Tersedia di SIMRS`) atau 1 sheet sesuai tab aktif, lengkap dengan 14 kolom termasuk seluruh kolom harga.
+  - **Per Principle Vendor-Safe (`GET /exports/principle`):** Mendukung unduh 1 principle (`mode=single`) maupun semua principle sekaligus dalam arsip ZIP (`mode=all_zip`). Data dideduplikasi per nama obat dengan menghitung `Jumlah Pengusul` serta menyembunyikan `Harga Beli (h_beli)`, Nama Dokter, Tanggal Usulan, Alasan Klinis, Status Telaah, dan Catatan Internal.
+  - **Anti-Formula Injection OWASP:** Seluruh sel teks disanitasi via `SpreadsheetSanitizer::sanitizeCell()`.
 
 ---
 
@@ -53,12 +54,13 @@ Aplikasi web mandiri (*standalone*) berbasis **Laravel 12**, **Blade**, **Alpine
 
 | Lapisan | Teknologi | Keterangan |
 | :--- | :--- | :--- |
-| **Backend** | PHP `^8.3`, Laravel `^12.0` | Monolitik fungsional ringan, routing modern `bootstrap/app.php`, deferred tasks |
-| **Database** | SQLite 3 (`WAL` Mode) | `busy_timeout = 5000`, `synchronous = NORMAL`, `foreign_keys = true`, hot-backup `VACUUM INTO` |
+| **Backend** | PHP `^8.3`, Laravel `^12.0` | Monolitik fungsional ringan, routing modern `bootstrap/app.php` |
+| **Database Utama** | SQLite 3 (`WAL` Mode) | `busy_timeout = 5000`, `synchronous = NORMAL`, `foreign_keys = true`, hot-backup `VACUUM INTO` |
+| **Database Master** | MySQL `sik2` (Read-Only) | Sinkronisasi dokter, principle, & obat aktif SIMRS (`formulary:sync-sik2`) |
 | **Frontend** | Blade + Alpine.js `^3.17` | Dibundel lokal via Vite (tanpa CDN eksternal), arsitektur modular komponen |
 | **Styling** | Tailwind CSS `^4.0` | Terintegrasi via `@tailwindcss/vite` dengan palet hijau zamrud RS (`#065F46`) |
-| **Spreadsheet**| `openspout/openspout` `^4.32` | Streaming memory-efficient Excel XLSX export (< 10 MB) |
-| **Testing** | Pest PHP `^3.7` | **88 Feature & Unit Tests (510 assertions, 100% pass)** |
+| **Spreadsheet** | `openspout/openspout` `^4.32` + `ZipArchive` | Streaming XLSX hemat memori & pengemasan arsip ZIP multi-principle |
+| **Testing** | Pest PHP `^3.7` | **85 Feature & Unit Tests (652 assertions, 100% pass)** |
 | **Code Style** | Laravel Pint `^1.24` | Strict types `declare(strict_types=1);` pada seluruh berkas PHP |
 
 Dokumentasi arsitektur dan teknis mendalam tersedia di [docs/DOKUMENTASI_SISTEM.md](docs/DOKUMENTASI_SISTEM.md).
@@ -68,14 +70,14 @@ Dokumentasi arsitektur dan teknis mendalam tersedia di [docs/DOKUMENTASI_SISTEM.
 ## Panduan Cepat Memulai (*Quick Start*)
 
 ### 1. Kebutuhan Sistem
-- PHP `>= 8.3` (ekstensi: `pdo_sqlite`, `curl`, `mbstring`, `zip`, `xml`, `openssl`, `tokenizer`)
+- PHP `>= 8.3` (ekstensi: `pdo_sqlite`, `pdo_mysql`, `mbstring`, `zip`, `xml`, `openssl`, `tokenizer`)
 - Composer `>= 2.7`
 - Node.js `>= 20.0` & NPM
-- SQLite 3
+- SQLite 3 & akses jaringan read-only ke database MySQL `sik2`
 
 ### 2. Instalasi & Setup Lingkungan
 ```bash
-# Clone atau buka direktori proyek
+# Masuk ke direktori proyek
 cd FormulariumRS
 
 # Pasang dependensi
@@ -90,8 +92,8 @@ php artisan key:generate
 touch database/database.sqlite
 php artisan migrate
 
-# Isi database dengan kamus obat & simulasi dokter API
-php artisan db:seed --class=FormulariumDataSeeder
+# Sinkronisasi data master dokter, principle, dan obat aktif dari SIMRS sik2
+php artisan formulary:sync-sik2
 
 # Kompilasi aset Vite untuk produksi
 npm run build
@@ -100,45 +102,38 @@ npm run build
 ### 3. Konfigurasi Penting `.env`
 Pastikan variabel berikut terisi di berkas `.env`:
 ```dotenv
-APP_NAME="Formularium RS"
+APP_NAME="Formularium RS RSUASF"
 APP_TIMEZONE=Asia/Jakarta
 APP_LOCALE=id
 
 DB_CONNECTION=sqlite
 DB_FOREIGN_KEYS=true
 
-# API Direktori Dokter Portal Sifast RS
-FORMULARY_DOCTOR_API_URL="https://portalsifast.rsaisyiyahsitifatimah.com/api/dokter"
-FORMULARY_DOCTOR_API_TIMEOUT=10
-FORMULARY_DOCTOR_CACHE_TTL_HOURS=12
-
-# Token 32 karakter untuk mengamankan Live CSV Feed Spreadsheet
-FORMULARY_FEED_TOKEN="ganti_dengan_token_rahasia_32_karakter"
-
 # Konfigurasi Backup Otomatis SQLite
 FORMULARY_BACKUP_PATH="./storage/app/backups"
 FORMULARY_BACKUP_RETENTION_DAYS=30
 
-# Passcode Sesi Telaah KFT Farmasi
-FORMULARY_REVIEW_SECRET="passcode_kft_rahasia_anda"
+# Passcode 6-Digit Admin / Tim Farmasi KFT
+FORMULARY_ADMIN_PASSCODE="123456"
 
-# Integrasi Real-Time Google Apps Script Webhook
-FORMULARY_SHEET_WEBHOOK_URL="https://script.google.com/macros/s/.../exec"
-FORMULARY_SHEET_WEBHOOK_SECRET="webhook_secret_token_anda"
+# Koneksi Database Master SIMRS sik2 (Read-Only)
+FORMULARY_SIK2_CONNECTION=sik2
+SIK2_DB_HOST=127.0.0.1
+SIK2_DB_PORT=3306
+SIK2_DB_DATABASE=sik2
+SIK2_DB_USERNAME=readonly_user
+SIK2_DB_PASSWORD=
 ```
-
-> **Cara Mengenerate `FORMULARY_FEED_TOKEN`:**
-> ```bash
-> php -r "echo bin2hex(random_bytes(16)) . PHP_EOL;"
-> ```
 
 ### 4. Menjalankan Server Pengembangan Lokal
 ```bash
 composer run dev
 ```
 Akses di browser:
-- Formulir Usulan Dokter: `http://localhost:8000/`
+- Gerbang Passcode: `http://localhost:8000/gate`
+- Formulir Usulan Dokter: `http://localhost:8000/` (setelah login passcode dokter saat periode buka)
 - Rekapitulasi & Telaah KFT: `http://localhost:8000/recap`
+- Manajemen Periode & Passcode (Admin): `http://localhost:8000/management`
 
 ### 5. Membagikan Akses Publik via Cloudflare Tunnel
 Untuk pengujian mobile oleh para DPJP:
@@ -151,32 +146,22 @@ Panduan lengkap konfigurasi tunnel tersedia di [docs/PANDUAN_TUNNEL.md](docs/PAN
 
 ## Perintah Artisan yang Tersedia
 
-Aplikasi dilengkapi perintah CLI khusus untuk pemeliharaan dan pengoperasian sistem:
-
 ```bash
-# 1. Menguji ketersediaan, hak akses Google Web App, dan secret webhook
-php artisan formulary:test-webhook
+# 1. Sinkronisasi master dokter, principle, dan obat aktif dari SIMRS sik2
+php artisan formulary:sync-sik2
+php artisan formulary:sync-sik2 --only=medicines
 
-# 2. Sinkronisasi & rekonsiliasi massal ke Google Sheets Webhook
-php artisan formulary:sync-sheets --clear
-
-# 3. Hot-Backup atomic basis data SQLite (Aman WAL, rotasi 30 hari)
+# 2. Hot-Backup atomic basis data SQLite (Aman WAL, rotasi 30 hari)
 php artisan formulary:backup
 
-# 4. Sinkronisasi paksa direktori dokter dari REST API Portal Sifast
-php artisan formulary:sync-doctors
-
-# 5. Normalisasi nama principle historis (pembersihan PT/CV dan alias)
+# 3. Normalisasi nama principle historis (pembersihan PT/CV dan alias)
 php artisan formulary:normalize-principals --dry-run
 php artisan formulary:normalize-principals
 
-# 6. Mengimpor atau memperbarui kamus CSV referensi obat & pabrikan
-php artisan formulary:import-csv database/seeders/data/formulary_medicines.csv
-
-# 7. Menjalankan seluruh pengujian otomatis (88 tests, 510 assertions)
+# 4. Menjalankan seluruh pengujian otomatis (85 tests, 652 assertions)
 ./vendor/bin/pest
 
-# 8. Memeriksa kepatuhan formatting kode PHP
+# 5. Memeriksa kepatuhan formatting kode PHP
 ./vendor/bin/pint --test
 ```
 
@@ -189,61 +174,77 @@ FormulariumRS/
 ├── app/
 │   ├── Console/Commands/
 │   │   ├── DatabaseBackupCommand.php         # formulary:backup (SQLite VACUUM INTO)
-│   │   ├── ImportFormularyCsvCommand.php     # formulary:import-csv (kamus referensi obat)
 │   │   ├── NormalizePrincipalsCommand.php    # formulary:normalize-principals (PT/CV strip)
-│   │   ├── SyncDoctorsCommand.php            # formulary:sync-doctors (API Portal Sifast)
-│   │   ├── SyncGoogleSheetCommand.php        # formulary:sync-sheets (bulk webhook push)
-│   │   └── TestGoogleSheetWebhookCommand.php # formulary:test-webhook (diagnostik & ping)
+│   │   └── SyncSik2Command.php               # formulary:sync-sik2 (MySQL sik2 -> SQLite)
 │   ├── Http/
 │   │   ├── Controllers/
-│   │   │   ├── ProposalController.php        # Form usulan, store atomik & defer push
-│   │   │   ├── ProposalRecapController.php   # Dashboard rekapitulasi & konsensus
-│   │   │   ├── ProposalReviewController.php  # Autentikasi passcode & telaah KFT
-│   │   │   ├── ProposalExportController.php  # Live CSV feed 8/12 col & OpenSpout XLSX
-│   │   │   └── SuggestionController.php      # Autocomplete JSON dokter, obat, principle
+│   │   │   ├── FormularyManagementController.php # Periode, passcode dokter, sync manual
+│   │   │   ├── PasscodeAuthController.php        # Login/logout passcode 6-digit & reviewer
+│   │   │   ├── ProposalController.php            # Form usulan 1x/tahun & snapshot harga
+│   │   │   ├── ProposalItemController.php        # Tambah/edit/hapus item (peran dokter & admin)
+│   │   │   ├── ProposalRecapController.php       # Rekapitulasi terisolasi dokter vs 4-tab admin
+│   │   │   ├── ProposalReviewController.php      # Telaah KFT, harga & bulk propagation
+│   │   │   ├── ProposalExportController.php      # Export Batch XLSX & Per Principle XLSX/ZIP
+│   │   │   └── SuggestionController.php          # Autocomplete JSON dokter, obat, principle
+│   │   ├── Middleware/
+│   │   │   ├── EnsureFormularyAuthenticated.php  # Guard sesi passcode (formulary.auth)
+│   │   │   ├── EnsureAdminRole.php               # Guard admin KFT (formulary.admin)
+│   │   │   └── EnsureDoctorRole.php              # Guard dokter (formulary.doctor)
 │   │   └── Requests/
-│   │       └── StoreProposalRequest.php      # Validasi & normalisasi teks
+│   │       ├── StoreProposalRequest.php          # Validasi usulan & anti-duplikat obat
+│   │       ├── StoreProposalItemRequest.php      # Validasi tambah item pending
+│   │       ├── UpdateProposalItemRequest.php     # Validasi edit item
+│   │       └── UpdateFormularyPeriodRequest.php  # Validasi pengaturan periode aktif
 │   ├── Models/
-│   │   ├── Proposal.php                      # Model master sesi usulan DPJP
-│   │   ├── ProposalItem.php                  # Model rincian obat & kolom telaah KFT
-│   │   └── ReferenceMedicine.php             # Kamus obat referensi RS
+│   │   ├── Doctor.php                            # Master dokter tersinkron dari sik2
+│   │   ├── DoctorPasscode.php                    # Passcode 6-digit dokter per periode
+│   │   ├── FormularyPeriod.php                   # Pengaturan periode tahunan & bulan buka
+│   │   ├── Medicine.php                          # Master obat aktif non-alkes dari sik2
+│   │   ├── Principal.php                         # Master principle tersinkron dari sik2
+│   │   ├── Proposal.php                          # Master sesi usulan DPJP (1x/tahun)
+│   │   ├── ProposalItem.php                      # Rincian obat, snapshot harga & telaah KFT
+│   │   └── ReferenceMedicine.php                 # Kamus referensi obat historis (read-only)
 │   ├── Queries/
-│   │   ├── ProposalItemRecapQuery.php        # Filter rekapitulasi & whitelist sorter
-│   │   └── ProposalConsensusQuery.php        # Agregasi hibrida 2-tahap konsensus KFT
+│   │   ├── ProposalItemRecapQuery.php            # Filter rekapitulasi, sorting & duplikat dokter
+│   │   └── ProposalConsensusQuery.php            # Agregasi hibrida 2-tahap konsensus KFT
 │   ├── Services/
-│   │   ├── DoctorDirectoryService.php        # Multi-tier direktori dokter Portal Sifast
-│   │   ├── AutocompleteService.php           # Logika hibrida saran obat & principle
-│   │   ├── GoogleSheetSyncService.php        # Real-time webhook push & bulk sync
-│   │   ├── FormularyCsvImporter.php          # Parser CSV RFC-4180 multi-baris
-│   │   └── ProposalExportService.php         # Penulis spreadsheet XLSX OpenSpout
+│   │   ├── AutocompleteService.php               # Saran obat/principle + in_simrs + already_proposed
+│   │   ├── FormularySessionService.php           # Manajemen sesi peran & akses dokter
+│   │   ├── MedicineSnapshotResolver.php          # Resolusi harga dasar/beli & bahan aktif SIMRS
+│   │   ├── PasscodeService.php                   # Generasi/verifikasi passcode & URL WhatsApp
+│   │   ├── ProposalExportService.php             # OpenSpout XLSX dual-mode & ZipArchive
+│   │   └── Sik2SyncService.php                   # Sinkronisasi read-only MySQL sik2 -> SQLite
 │   └── Support/
-│       ├── TextNormalizer.php                # Normalisasi spasi, strip PT/CV & alias
-│       └── SpreadsheetSanitizer.php          # Sanitasi CSV/XLSX formula injection OWASP
+│       ├── PhoneNormalizer.php                   # Normalisasi nomor HP ke format 628xxx
+│       ├── SpreadsheetSanitizer.php              # Sanitasi formula injection OWASP
+│       └── TextNormalizer.php                    # Normalisasi spasi, PT/CV, alias & bahan aktif
 ├── config/
-│   ├── database.php                          # Konfigurasi SQLite WAL & timeout 5000
-│   └── formulary.php                         # Pengaturan API dokter, backup, KFT & sheet
+│   ├── database.php                              # Koneksi SQLite WAL & MySQL read-only sik2
+│   └── formulary.php                             # Konfigurasi backup, admin passcode & sik2
 ├── database/
-│   ├── migrations/                           # Migrasi proposals, items, & reference_medicines
-│   └── seeders/                              # Seeder kamus obat dan data simulasi
+│   ├── factories/                                # Factory seluruh model domain v2.0.0
+│   ├── migrations/                               # Skema v1 & aditif v2.0.0 (tanpa drop/rename)
+│   └── seeders/                                  # DatabaseSeeder (sinkronisasi via formulary:sync-sik2)
 ├── docs/
-│   ├── DOKUMENTASI_SISTEM.md                 # Dokumentasi teknis & arsitektur komprehensif
-│   ├── PANDUAN_TUNNEL.md                     # Panduan konfigurasi Cloudflare Tunnel
-│   └── superpowers/                          # Arsip spesifikasi arsitektur & rencana kerja
+│   ├── DOKUMENTASI_SISTEM.md                     # Dokumentasi teknis & arsitektur komprehensif
+│   ├── PANDUAN_TUNNEL.md                         # Panduan konfigurasi Cloudflare Tunnel
+│   └── superpowers/                              # Arsip spesifikasi arsitektur & rencana kerja
 ├── resources/
-│   ├── css/app.css                           # Styling Tailwind CSS v4 palet hijau zamrud RS
-│   ├── js/app.js                             # Alpine.js debounced autocomplete & repeater
-│   ├── scripts/
-│   │   └── google-apps-script-webhook.js     # Template resmi Webhook Google Apps Script
+│   ├── css/app.css                               # Styling Tailwind CSS v4 palet hijau zamrud RS
+│   ├── js/app.js                                 # Alpine.js autocomplete, repeater & modal komitmen
 │   └── views/
-│       ├── components/                       # Layout shell & Blade components (<x-custom-select>, <x-table-sort-header>)
+│       ├── auth/passcode-gate.blade.php          # Gerbang login passcode 6-digit
+│       ├── components/                           # Layout & Blade components
+│       ├── management/index.blade.php            # Halaman Manajemen Periode & Passcode Admin
 │       └── proposals/
-│           ├── create.blade.php              # View formulir usulan obat dokter
-│           ├── index.blade.php               # View dashboard rekapitulasi & modal telaah
+│           ├── create.blade.php                  # Formulir usulan obat dokter + modal komitmen
+│           ├── doctor-recap.blade.php            # Rekapitulasi terisolasi dokter (tanpa harga)
+│           ├── index.blade.php                   # Dashboard rekapitulasi 4-tab Admin & modal telaah/export
 │           └── partials/
-│               └── consensus-tab.blade.php   # Partial tab analitik konsensus sidang KFT
+│               └── consensus-tab.blade.php       # Partial tab analitik konsensus sidang KFT
 └── tests/
-    ├── Feature/                              # Pengujian integrasi submission, export, filter, kft, sheet
-    └── Unit/                                 # Pengujian normalisasi teks & parser CSV
+    ├── Feature/                                  # Pengujian integrasi seluruh modul v2.0.0
+    └── Unit/                                     # Pengujian unit dasar
 ```
 
 ---

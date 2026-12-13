@@ -2,110 +2,215 @@
 
 declare(strict_types=1);
 
+use App\Models\Doctor;
+use App\Models\Medicine;
 use App\Models\Proposal;
 use App\Models\ProposalItem;
+use App\Services\FormularySessionService;
+use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
-use Illuminate\Support\Facades\Http;
 
 uses(RefreshDatabase::class);
 
 beforeEach(function (): void {
     Cache::flush();
-    Http::fake([
-        '*' => Http::response([
-            'success' => true,
-            'data' => [[
-                'kdDokter' => '378',
-                'namaDokter' => 'dr. Ahmad Nadhir Sp. U. M. Ked. Klin',
-                'isAktif' => true,
-                'poli' => [['kdPoli' => 'URO', 'namaPoli' => 'Klinik Spesialis Urologi']],
-            ]],
-        ], 200),
-    ]);
 });
 
-it('renders the proposal form with today default date', function (): void {
-    $this->get(route('proposals.create'))
+it('renders the proposal form with readonly doctor identity, server date, active ingredient, and commitment modal', function (): void {
+    $doctor = Doctor::factory()->create(['name' => 'dr. Ahmad Nadhir Sp.U']);
+    $this->actingAsDoctor($doctor, 2026, FormularySessionService::ACCESS_FULL);
+
+    $todayIso = Carbon::now('Asia/Jakarta')->toDateString();
+
+    $response = $this->get(route('proposals.create'))
         ->assertOk()
         ->assertSee('Formulir Usulan Obat Formularium')
-        ->assertSee('Nama Dokter')
-        ->assertSee(now()->toDateString());
+        ->assertSee('dr. Ahmad Nadhir Sp.U')
+        ->assertSee('Periode 2026')
+        ->assertSee($todayIso)
+        ->assertSee('Bahan Aktif / Kandungan')
+        ->assertSee('Konfirmasi &amp; Komitmen Usulan Obat', false)
+        ->assertSee('Ya, Kirim Usulan')
+        ->assertSee('Periksa Kembali');
+
+    $response->assertSee('x-show="isDraftRestored"', false)
+        ->assertSee('id="proposal-form"', false)
+        ->assertSee('data-medicine-input', false);
 });
 
-it('stores proposal header and multiple items atomically, normalizing spaces and dash-only principals', function (): void {
+it('ignores spoofed doctor_name and proposal_date and stores server-derived identity, date, and SIMRS price snapshots', function (): void {
+    $doctor = Doctor::factory()->create(['name' => 'dr. Budi Santoso Sp.An']);
+    $this->actingAsDoctor($doctor, 2026, FormularySessionService::ACCESS_FULL);
+
+    Medicine::factory()->create([
+        'sik2_code' => 'OBT-001',
+        'name' => 'Diarvit 100 Mg Tab',
+        'active_ingredient' => 'Attapulgite 600 mg',
+        'principal_name' => 'Novell',
+        'base_price' => 12500.50,
+        'purchase_price' => 9800.25,
+        'is_active' => true,
+    ]);
+
+    $expectedDate = Carbon::now('Asia/Jakarta')->toDateString();
+    $expectedMonth = (int) Carbon::now('Asia/Jakarta')->format('n');
+
     $payload = [
-        'doctor_name' => '  dr. Budi   Santoso Sp.An ',
-        'proposal_date' => '2026-11-15',
+        'doctor_name' => 'dr. Palsu Sp.B',
+        'proposal_date' => '2020-01-01',
         'notes' => '  Catatan   khusus ketersediaan distributor  ',
         'items' => [
             [
                 'medicine_name' => '  Diarvit   100 Mg Tab ',
+                'sik2_medicine_code' => 'OBT-001',
+                'active_ingredient' => '',
                 'principal_name' => '  Novel  ',
                 'clinical_justification' => '  Efikasi   tinggi untuk kasus akut  ',
             ],
             [
-                'medicine_name' => 'Paracetamol   Drop',
+                'medicine_name' => 'Obat Baru Mandiri 500mg',
+                'sik2_medicine_code' => '',
+                'active_ingredient' => 'Zat Aktif Baru',
                 'principal_name' => ' - ',
                 'clinical_justification' => '   ',
-            ],
-            [
-                'medicine_name' => 'Ketamin Inj',
-                'principal_name' => '',
-                'clinical_justification' => null,
             ],
         ],
     ];
 
     $this->post(route('proposals.store'), $payload)
-        ->assertRedirect(route('proposals.create'))
+        ->assertRedirect(route('proposals.index'))
         ->assertSessionHas('submitted_summary');
 
     $proposal = Proposal::with('items')->sole();
 
-    expect($proposal->doctor_name)->toBe('dr. Budi Santoso Sp.An')
-        ->and($proposal->proposal_date->toDateString())->toBe('2026-11-15')
+    expect($proposal->doctor_id)->toBe($doctor->id)
+        ->and($proposal->doctor_name)->toBe('dr. Budi Santoso Sp.An')
+        ->and($proposal->proposal_date->toDateString())->toBe($expectedDate)
         ->and($proposal->period_year)->toBe(2026)
+        ->and($proposal->period_month)->toBe($expectedMonth)
         ->and($proposal->notes)->toBe('Catatan khusus ketersediaan distributor')
-        ->and($proposal->items)->toHaveCount(3)
+        ->and($proposal->items)->toHaveCount(2)
+        ->and($proposal->items[0]->sik2_medicine_code)->toBe('OBT-001')
         ->and($proposal->items[0]->medicine_name)->toBe('Diarvit 100 Mg Tab')
+        ->and($proposal->items[0]->active_ingredient)->toBe('Attapulgite 600 mg')
         ->and($proposal->items[0]->principal_name)->toBe('Novell')
-        ->and($proposal->items[0]->clinical_justification)->toBe('Efikasi tinggi untuk kasus akut')
+        ->and((float) $proposal->items[0]->base_price)->toBe(12500.50)
+        ->and((float) $proposal->items[0]->purchase_price)->toBe(9800.25)
+        ->and($proposal->items[1]->sik2_medicine_code)->toBeNull()
+        ->and($proposal->items[1]->active_ingredient)->toBe('Zat Aktif Baru')
         ->and($proposal->items[1]->principal_name)->toBeNull()
-        ->and($proposal->items[1]->clinical_justification)->toBeNull()
-        ->and($proposal->items[2]->principal_name)->toBeNull()
-        ->and($proposal->items[2]->clinical_justification)->toBeNull();
+        ->and($proposal->items[1]->base_price)->toBeNull()
+        ->and($proposal->items[1]->purchase_price)->toBeNull()
+        ->and($proposal->items[1]->clinical_justification)->toBeNull();
 });
 
-it('prevents duplicate double-submit of identical payload within 15 seconds', function (): void {
-    $payload = [
-        'doctor_name' => 'dr. Ahmad Nadhir Sp. U. M. Ked. Klin',
-        'proposal_date' => '2026-11-03',
-        'items' => [
-            ['medicine_name' => 'Diarvit 100 Mg Tab', 'principal_name' => 'Novell'],
-        ],
-    ];
+it('rejects duplicate medicine names within the same submission (case-insensitive) while allowing different doctors to propose the same medicine', function (): void {
+    $doc1 = Doctor::factory()->create(['name' => 'dr. Pertama Sp.PD']);
+    $doc2 = Doctor::factory()->create(['name' => 'dr. Kedua Sp.PD']);
 
-    $this->post(route('proposals.store'), $payload)->assertRedirect(route('proposals.create'));
-    $this->post(route('proposals.store'), $payload)->assertRedirect(route('proposals.create'));
+    $this->actingAsDoctor($doc1, 2026, FormularySessionService::ACCESS_FULL);
+
+    $this->from(route('proposals.create'))
+        ->post(route('proposals.store'), [
+            'items' => [
+                ['medicine_name' => 'Paracetamol 500 Mg Tab', 'principal_name' => 'Sanbe'],
+                ['medicine_name' => 'paracetamol   500 mg tab', 'principal_name' => 'Kalbe'],
+            ],
+        ])
+        ->assertRedirect(route('proposals.create'))
+        ->assertSessionHasErrors(['items.1.medicine_name']);
+
+    expect(Proposal::count())->toBe(0);
+
+    // Doctor 1 submits valid single item
+    $this->post(route('proposals.store'), [
+        'items' => [
+            ['medicine_name' => 'Paracetamol 500 Mg Tab', 'principal_name' => 'Sanbe'],
+        ],
+    ])->assertRedirect(route('proposals.index'));
+
+    // Doctor 2 submits the same medicine in the same period -> allowed
+    $this->actingAsDoctor($doc2, 2026, FormularySessionService::ACCESS_FULL);
+    $this->post(route('proposals.store'), [
+        'items' => [
+            ['medicine_name' => 'Paracetamol 500 Mg Tab', 'principal_name' => 'Sanbe'],
+        ],
+    ])->assertRedirect(route('proposals.index'));
+
+    expect(Proposal::count())->toBe(2)
+        ->and(ProposalItem::count())->toBe(2);
+});
+
+it('enforces 1 submission per doctor per period year and redirects second attempt or form access to recap', function (): void {
+    $doctor = Doctor::factory()->create(['name' => 'dr. Tunggal Sp.A']);
+    $this->actingAsDoctor($doctor, 2026, FormularySessionService::ACCESS_FULL);
+
+    $this->post(route('proposals.store'), [
+        'items' => [
+            ['medicine_name' => 'Cefixime 100 Mg Cap', 'principal_name' => 'Dexa'],
+        ],
+    ])->assertRedirect(route('proposals.index'));
+
+    // Visiting GET / after submitting redirects to /recap with info flash
+    $this->get(route('proposals.create'))
+        ->assertRedirect(route('proposals.index'))
+        ->assertSessionHas('info');
+
+    // Attempting a 2nd POST /proposals redirects to /recap without creating a 2nd proposal
+    $this->post(route('proposals.store'), [
+        'items' => [
+            ['medicine_name' => 'Amoxicillin 500 Mg Tab', 'principal_name' => 'Sanbe'],
+        ],
+    ])->assertRedirect(route('proposals.index'))
+        ->assertSessionHas('info');
 
     expect(Proposal::count())->toBe(1)
         ->and(ProposalItem::count())->toBe(1);
 });
 
+it('redirects read-only doctor from form to recap and blocks store', function (): void {
+    $doctor = Doctor::factory()->create(['name' => 'dr. Tutup Sp.B']);
+    $this->actingAsDoctor($doctor, 2026, FormularySessionService::ACCESS_READ_ONLY);
+
+    $this->get(route('proposals.create'))
+        ->assertRedirect(route('proposals.index'))
+        ->assertSessionHas('info');
+
+    $this->post(route('proposals.store'), [
+        'items' => [['medicine_name' => 'Obat A']],
+    ])->assertRedirect(route('proposals.index'))
+        ->assertSessionHas('error');
+
+    expect(Proposal::count())->toBe(0);
+});
+
+it('redirects admin from proposal form to recap and forbids admin from posting proposals', function (): void {
+    $this->actingAsAdmin();
+
+    $this->get(route('proposals.create'))
+        ->assertRedirect(route('proposals.index'));
+
+    $this->post(route('proposals.store'), [
+        'items' => [['medicine_name' => 'Obat A']],
+    ])->assertForbidden();
+});
+
 it('preserves submitted repeater rows in session old input when validation fails', function (): void {
+    $doctor = Doctor::factory()->create();
+    $this->actingAsDoctor($doctor, 2026, FormularySessionService::ACCESS_FULL);
+
     $response = $this->from(route('proposals.create'))->post(route('proposals.store'), [
-        'doctor_name' => '',
-        'proposal_date' => '2026-11-03',
         'notes' => 'Catatan penting yang harus tetap ada',
         'items' => [
             [
                 'medicine_name' => 'Obat Satu 10 Mg',
+                'active_ingredient' => 'Bahan Aktif Satu',
                 'principal_name' => 'Sanbe',
                 'clinical_justification' => 'Alasan klinis obat satu',
             ],
             [
-                'medicine_name' => 'Obat Dua 20 Mg',
+                'medicine_name' => '',
                 'principal_name' => 'Kalbe',
                 'clinical_justification' => 'Alasan klinis obat dua',
             ],
@@ -113,22 +218,22 @@ it('preserves submitted repeater rows in session old input when validation fails
     ]);
 
     $response->assertRedirect(route('proposals.create'))
-        ->assertSessionHasErrors(['doctor_name']);
+        ->assertSessionHasErrors(['items.1.medicine_name']);
 
     $this->followRedirects($response)
         ->assertSee('Obat Satu 10 Mg')
-        ->assertSee('Obat Dua 20 Mg')
+        ->assertSee('Bahan Aktif Satu')
         ->assertSee('Catatan penting yang harus tetap ada')
-        ->assertSee('Alasan klinis obat satu')
-        ->assertSee('Alasan klinis obat dua');
+        ->assertSee('Alasan klinis obat satu');
 });
 
 it('validates maximum 2000 characters on notes and clinical justification', function (): void {
+    $doctor = Doctor::factory()->create();
+    $this->actingAsDoctor($doctor, 2026, FormularySessionService::ACCESS_FULL);
+
     $longText = str_repeat('a', 2001);
 
     $this->post(route('proposals.store'), [
-        'doctor_name' => 'dr. Budi Sp.An',
-        'proposal_date' => '2026-11-03',
         'notes' => $longText,
         'items' => [
             [
@@ -138,62 +243,4 @@ it('validates maximum 2000 characters on notes and clinical justification', func
             ],
         ],
     ])->assertSessionHasErrors(['notes', 'items.0.clinical_justification']);
-});
-
-it('renders hydration json carrier with server flags for fresh load, validation errors, and flash success', function (): void {
-    // 1. Fresh load
-    $response = $this->get(route('proposals.create'))->assertOk();
-    $content = $response->getContent();
-    expect($content)->toContain('"hasOldInput":false')
-        ->and($content)->toContain('"hasFlashSuccess":false');
-
-    // 2. Validation error redirect
-    $invalidResponse = $this->from(route('proposals.create'))->post(route('proposals.store'), [
-        'doctor_name' => '',
-        'proposal_date' => '2026-11-17',
-        'items' => [['medicine_name' => 'Obat A', 'principal_name' => 'Sanbe']],
-    ]);
-    $invalidResponse->assertRedirect(route('proposals.create'));
-
-    $followedInvalid = $this->followRedirects($invalidResponse);
-    expect($followedInvalid->getContent())->toContain('"hasOldInput":true')
-        ->and($followedInvalid->getContent())->toContain('"hasFlashSuccess":false');
-
-    // 3. Successful submission redirect
-    $validResponse = $this->from(route('proposals.create'))->post(route('proposals.store'), [
-        'doctor_name' => 'dr. Nadhir Sp.U',
-        'proposal_date' => '2026-11-17',
-        'items' => [['medicine_name' => 'Obat B', 'principal_name' => 'Kalbe']],
-    ]);
-    $validResponse->assertRedirect(route('proposals.create'));
-
-    $followedValid = $this->followRedirects($validResponse);
-    expect($followedValid->getContent())->toContain('"hasFlashSuccess":true');
-});
-
-it('renders draft restoration banner, character counters, mobile floating bar, and shortcut handlers in proposal form', function (): void {
-    $response = $this->get(route('proposals.create'))->assertOk();
-
-    // 1. Draft restoration banner markup & button
-    $response->assertSee('x-show="isDraftRestored"', false)
-        ->assertSee('Memulihkan draf usulan belum terkirim dari penyimpanan perangkat Anda.')
-        ->assertSee('@click="clearDraft()"', false);
-
-    // 2. Form shortcut attributes and id
-    $response->assertSee('id="proposal-form"', false)
-        ->assertSee('@keydown.ctrl.enter.prevent="submitForm()"', false)
-        ->assertSee('@keydown.meta.enter.prevent="submitForm()"', false);
-
-    // 3. Medicine input autofocus attribute hook
-    $response->assertSee('data-medicine-input', false);
-
-    // 4. Character counters for clinical justification and notes
-    $response->assertSee('(item.clinical_justification || \'\').length', false)
-        ->assertSee('(notes || \'\').length', false)
-        ->assertSee('/ 2.000 karakter', false);
-
-    // 5. Mobile floating action bar with safe area inset and submit binding
-    $response->assertSee('x-show="!isKeyboardVisible"', false)
-        ->assertSee('env(safe-area-inset-bottom', false)
-        ->assertSee('@click="submitForm()"', false);
 });

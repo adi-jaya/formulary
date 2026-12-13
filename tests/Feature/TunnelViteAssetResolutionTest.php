@@ -33,7 +33,7 @@ class TunnelViteAssetResolutionTest extends TestCase
     {
         File::put($this->hotPath, 'https://hospital-formulary-drug-proposal-system.test:5173');
 
-        $response = $this->get('https://assume-political-lcd-frequencies.trycloudflare.com/recap');
+        $response = $this->actingAsAdmin()->get('https://assume-political-lcd-frequencies.trycloudflare.com/recap');
 
         $response->assertOk();
         $content = $response->getContent();
@@ -46,7 +46,7 @@ class TunnelViteAssetResolutionTest extends TestCase
     {
         File::put($this->hotPath, 'https://hospital-formulary-drug-proposal-system.test:5173');
 
-        $response = $this->get('https://hospital-formulary-drug-proposal-system.test/recap');
+        $response = $this->actingAsAdmin()->get('https://hospital-formulary-drug-proposal-system.test/recap');
 
         $response->assertOk();
         $content = $response->getContent();

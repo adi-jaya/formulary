@@ -22,9 +22,11 @@ class ProposalFactory extends Factory
         $proposalDate = fake()->dateTimeBetween('-1 month', 'now');
 
         return [
+            'doctor_id' => null,
             'doctor_name' => 'dr. '.fake()->name().' Sp.'.fake()->randomElement(['A', 'PD', 'B', 'OG', 'An', 'JP']),
             'proposal_date' => $proposalDate->format('Y-m-d'),
             'period_year' => (int) $proposalDate->format('Y'),
+            'period_month' => (int) $proposalDate->format('n'),
             'notes' => fake()->optional(0.6)->sentence(),
         ];
     }

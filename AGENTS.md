@@ -9,20 +9,21 @@ Dokumen ini adalah acuan kerja teknis utama (*ground truth*) bagi seluruh AI cod
 ### 1.1 Core Technology Stack
 - **Runtime & Bahasa**: PHP `^8.2` / `^8.3` (wajib menggunakan `declare(strict_types=1);` pada seluruh berkas PHP).
 - **Backend Framework**: Laravel `^12.0` (arsitektur modern berbasis `bootstrap/app.php`, tanpa file `app/Http/Kernel.php` warisan).
-- **Database Engine**: SQLite 3 terkonfigurasi untuk konkurensi produksi di `config/database.php`:
+- **Database Utama (SQLite 3)**: Terkonfigurasi untuk konkurensi produksi di `config/database.php`:
   - `journal_mode = WAL` (*Write-Ahead Logging*).
   - `busy_timeout = 5000` (toleransi antrean transaksi hingga 5 detik).
   - `synchronous = NORMAL`.
   - `foreign_key_constraints = true`.
   - `transaction_mode = DEFERRED`.
+- **Database Master SIMRS (`sik2`)**: Koneksi MySQL **read-only** terpisah (`config/database.php` -> `connections.sik2`, default via `config('formulary.sik2_connection')`) untuk sinkronisasi master dokter (`dokter` + `spesialis`), principle (`industrifarmasi`), dan obat aktif non-alkes (`databarang` + `industrifarmasi`).
 - **Frontend Stack**:
-  - **Blade Components**: Server-side rendering cepat, layout via `<x-layout>`, komponen reusable di `resources/views/components/` (misal: `<x-custom-select>`).
+  - **Blade Components**: Server-side rendering cepat, layout via `<x-layout>`, komponen reusable di `resources/views/components/` (misal: `<x-custom-select>`, `<x-table-sort-header>`).
   - **Tailwind CSS `^4.0`**: Terintegrasi via `@tailwindcss/vite` di `vite.config.js` dan `@import "tailwindcss";` di `resources/css/app.css`.
   - **Alpine.js `^3.17`**: Dibundel secara lokal via Vite di `resources/js/app.js` (bebas ketergantungan CDN eksternal).
   - **Data Hydration Form**: Data formulir awal dioper melalui `<script id="...-data" type="application/json">` untuk mencegah karakter kutip (`'` atau `"`) merusak parser HTML.
 - **Spreadsheet / Export Engine**:
-  - `openspout/openspout: ^4.32` untuk ekspor XLSX dengan streaming memori konstan (< 10 MB) dan styling hijau zamrud RS.
-  - Native PHP streaming `fputcsv()` untuk live CSV feed.
+  - `openspout/openspout: ^4.32` untuk ekspor XLSX dual-mode ber-style hijau zamrud RS (Batch Periode 1–3 sheet & Per Principle terdeduplikasi vendor-safe) dengan streaming memori konstan.
+  - `ZipArchive` (ekstensi PHP `zip`) untuk mengemas arsip ZIP berisi seluruh file XLSX per principle (`mode=all_zip`).
 - **Testing & Tooling**: Pest PHP `^3.7`, Laravel Pint `^1.24`, Laravel Pail `^1.2`.
 
 ### 1.2 Struktur Layering Aktual (No Repository Pattern)
@@ -39,20 +40,24 @@ Aplikasi menggunakan arsitektur modular fungsional:
    - Mendefinisikan pesan error berbahasa Indonesia di method `messages(): array`.
 3. **Domain Services (`app/Services/`)**:
    - Mengenkapsulasi logika bisnis mandiri, proses multi-langkah, dan integrasi eksternal.
-   - Contoh:
-     - `DoctorDirectoryService`: Multi-tier fallback (Cache 12 jam -> REST API Portal Sifast -> Snapshot `storage/app/doctors_snapshot.json` -> Union dokter usulan manual).
-     - `AutocompleteService`: Menggabungkan kamus referensi + usulan dokter historis secara *case-insensitive*.
-     - `ProposalExportService`: Streaming generator file XLSX ber-style via OpenSpout.
-     - `FormularyCsvImporter`: Parser CSV RFC-4180 multi-line dan sinkronisasi referensi obat.
+   - Daftar service aktif:
+     - `Sik2SyncService`: Sinkronisasi master dokter, principle, dan obat aktif non-alkes dari koneksi MySQL read-only `sik2` ke SQLite tanpa merusak data usulan lokal.
+     - `PasscodeService`: Generasi/regenerasi passcode 6-digit unik per dokter per periode, verifikasi otentikasi Admin & Dokter, serta pembentukan template pesan & URL `wa.me` berbasis `PhoneNormalizer`.
+     - `FormularySessionService`: Manajemen sesi role (`admin` | `doctor`), akses dokter (`full` | `read_only`), identitas dokter aktif, dan nama penelaah KFT.
+     - `MedicineSnapshotResolver`: Resolusi `sik2_medicine_code`, `base_price` (`dasar`), `purchase_price` (`h_beli`), dan `default_active_ingredient` dari tabel `medicines` saat pengajuan atau edit item.
+     - `AutocompleteService`: Menggabungkan katalog `medicines`, `principals`, dan riwayat `proposal_items` secara *case-insensitive*, dilengkapi penanda `in_simrs` dan status anonim `already_proposed`.
+     - `ProposalExportService`: Generator file XLSX Batch Periode (3 sheet), XLSX Per Principle terdeduplikasi (vendor-safe), dan arsip ZIP semua principle via OpenSpout & `ZipArchive`.
 4. **Query Objects (`app/Queries/`)**:
    - Mengenkapsulasi query kompleks, multi-filter, dan join antar tabel.
-   - Menggunakan static method (misal: `ProposalItemRecapQuery::build(array $filters = []): Builder<ProposalItem>`) yang mengembalikan instans `Builder` Eloquent murni sehingga fleksibel untuk dipaginasi, dihitung agregatnya (`clone $query`), atau diekspor bertahap (`chunk()`).
+   - `ProposalItemRecapQuery::build(array $filters = [])` dan `ProposalItemRecapQuery::duplicateDoctorCounts(?int $periodYear)` serta `ProposalConsensusQuery` mengembalikan/memproses instans `Builder` Eloquent murni sehingga fleksibel untuk dipaginasi, dihitung agregatnya (`clone $query`), atau diekspor.
 5. **Support Utilities (`app/Support/`)**:
    - Pure helper statis tanpa dependensi database.
-   - `TextNormalizer`: Normalisasi spasi Unicode (`\s+/u`), penanganan alias principle pabrikan, dan normalisasi dash ke `null`.
-   - `SpreadsheetSanitizer`: Pencegahan *CSV / Spreadsheet Formula Injection* (mengawali prefix dangerous `=`, `+`, `-`, `@`, `\t`, `\r` dengan `'`).
+   - `TextNormalizer`: Normalisasi spasi Unicode (`\s+/u`), penanganan alias principle pabrikan, normalisasi dash ke `null`, dan `normalizeActiveIngredient()`.
+   - `PhoneNormalizer`: Normalisasi nomor telepon ke format internasional `628xxx` untuk tautan WhatsApp.
+   - `SpreadsheetSanitizer`: Pencegahan *CSV / Spreadsheet Formula Injection* (mengawali prefix dangerous `=`, `+`, `-`, `@`, `\t`, `\r`, `|`, `%` dengan `'`).
 6. **Eloquent Models (`app/Models/`)**:
    - Lean models yang memuat `$fillable`, `casts(): array` (gaya baru Laravel 11/12), dan method relasi bertipe (`HasMany`, `BelongsTo`).
+   - Model aktif: `Proposal`, `ProposalItem`, `Doctor`, `Principal`, `Medicine`, `FormularyPeriod`, `DoctorPasscode`, dan `ReferenceMedicine` (legacy read-only untuk kompatibilitas histori).
    - Query CRUD sederhana dan mutasi transaksional langsung dieksekusi via Eloquent di Controller atau Service.
 
 ---
@@ -62,15 +67,16 @@ Aplikasi menggunakan arsitektur modular fungsional:
 ### 2.1 Deklarasi Tipe Ketat & Standar Penamaan
 - **Strict Types**: Wajib mencantumkan `declare(strict_types=1);` tepat setelah tag pembuka `<?php` di setiap berkas PHP tanpa kecuali.
 - **Bahasa & Istilah Basis Data**:
-  - Tabel database: Bahasa Inggris baku, bentuk jamak snake_case (`proposals`, `proposal_items`, `reference_medicines`).
-  - Kolom database: Bahasa Inggris baku snake_case (`doctor_name`, `proposal_date`, `period_year`, `medicine_name`, `principal_name`).
-  - Model & Class PHP: PascalCase Bahasa Inggris (`Proposal`, `ProposalItem`, `ReferenceMedicine`).
-  - Relasi Model: camelCase (`items()`, `proposal()`).
-  - Variabel & Method: camelCase (`$baseDoctors`, `suggestMedicines()`, `normalizePrincipal()`).
-  - Routes: Resourceful dot-notation (`proposals.create`, `proposals.store`, `proposals.index`, `suggestions.doctors`).
+  - Tabel database: Bahasa Inggris baku, bentuk jamak snake_case (`proposals`, `proposal_items`, `doctors`, `principals`, `medicines`, `formulary_periods`, `doctor_passcodes`, `reference_medicines`).
+  - Kolom database: Bahasa Inggris baku snake_case (`doctor_id`, `doctor_name`, `proposal_date`, `period_year`, `medicine_name`, `active_ingredient`, `principal_name`, `sik2_medicine_code`, `base_price`, `purchase_price`, `apol_price`, `principle_offer_price`, `vendor_notes`).
+  - Status telaah `proposal_items.review_status`: Bahasa Indonesia baku `pending`, `disetujui`, `ditolak`, `dipertimbangkan`.
+  - Model & Class PHP: PascalCase Bahasa Inggris (`Proposal`, `ProposalItem`, `Doctor`, `Principal`, `Medicine`, `FormularyPeriod`, `DoctorPasscode`).
+  - Relasi Model: camelCase (`items()`, `proposal()`, `doctor()`, `passcodes()`).
+  - Variabel & Method: camelCase (`$baseDoctors`, `suggestMedicines()`, `normalizePrincipal()`, `normalizeActiveIngredient()`).
+  - Routes: Resourceful dot-notation (`auth.gate`, `auth.passcode.verify`, `auth.logout`, `auth.reviewer-name.update`, `management.index`, `management.period.update`, `management.passcodes.generate-all`, `management.passcodes.regenerate`, `management.sync-sik2`, `proposals.create`, `proposals.store`, `proposals.index`, `proposals.items.store`, `proposals.items.update`, `proposals.items.destroy`, `proposals.items.review`, `suggestions.doctors`, `suggestions.medicines`, `suggestions.principals`, `exports.batch.xlsx`, `exports.principle`).
 
 ### 2.2 Response API & Endpoint Autocomplete
-- Endpoint saran/autocomplete (`/api/suggestions/*`) mengembalikan JSON dengan wrapper seragam:
+- Endpoint saran/autocomplete (`/api/suggestions/*`, dilindungi middleware `formulary.auth`; khusus `/api/suggestions/doctors` ditambah `formulary.admin`) mengembalikan JSON dengan wrapper seragam:
   ```json
   {
     "data": [ ... ]
@@ -78,34 +84,34 @@ Aplikasi menggunakan arsitektur modular fungsional:
   ```
 - Contoh implementasi di Controller:
   ```php
-  public function doctors(Request $request, DoctorDirectoryService $service): JsonResponse
+  public function doctors(Request $request, AutocompleteService $service): JsonResponse
   {
       $query = trim((string) $request->query('q', ''));
       if ($query === '') {
           return response()->json(['data' => []]);
       }
-      return response()->json(['data' => $service->listDoctors($query)]);
+
+      return response()->json(['data' => $service->suggestDoctors($query)]);
   }
   ```
 
 ### 2.3 Validasi & Sanitasi Data
-- Gunakan Form Request khusus untuk mutasi data (`StoreProposalRequest`).
+- Gunakan Form Request khusus untuk mutasi data (`StoreProposalRequest`, `StoreProposalItemRequest`, `UpdateProposalItemRequest`, `UpdateFormularyPeriodRequest`).
 - Selalu sanitasi input di `prepareForValidation()`:
   ```php
   protected function prepareForValidation(): void
   {
       $this->merge([
-          'doctor_name' => TextNormalizer::collapseWhitespace((string) $this->input('doctor_name')),
-          // normalisasi item array...
+          // normalisasi item array via TextNormalizer...
       ]);
   }
   ```
+- Pada pengajuan dokter (`StoreProposalRequest`), `doctor_id`/`doctor_name` dan `proposal_date` **tidak pernah dipercaya dari input form**; `ProposalController::store()` mengambil identitas dokter dari `FormularySessionService` dan tanggal hari ini (`Carbon::now('Asia/Jakarta')`).
 - Aturan validasi wajib menggunakan array notation, bukan pipe-delimited string:
   ```php
-  'doctor_name' => ['required', 'string', 'max:255'],
-  'proposal_date' => ['required', 'date'],
   'items' => ['required', 'array', 'min:1', 'max:50'],
   'items.*.medicine_name' => ['required', 'string', 'max:255'],
+  'items.*.active_ingredient' => ['nullable', 'string', 'max:255'],
   'items.*.principal_name' => ['nullable', 'string', 'max:255'],
   ```
 
@@ -120,7 +126,7 @@ Aplikasi menggunakan arsitektur modular fungsional:
 - **Transaksi DB & Idempotency**:
   - Mutasi yang melibatkan master-detail wajib dibungkus `DB::transaction(function () { ... });`.
   - Gunakan fingerprint payload SHA-256 dan `Cache::add("formulary:idempotency:{$hash}", true, now()->addSeconds(15))` untuk mencegah duplikasi data akibat double-click atau retry jaringan lambat.
-- **Format Tanggal Spreadsheet**: Seluruh ekspor spreadsheet (CSV live feed dan XLSX) menggunakan format tanggal lokal `d/m/Y` agar dikenali dengan benar oleh Google Sheets dan Excel regional Indonesia.
+- **Format Tanggal Spreadsheet**: Seluruh ekspor spreadsheet XLSX menggunakan format tanggal lokal `d/m/Y` agar dikenali dengan benar oleh Google Sheets dan Excel regional Indonesia.
 
 ---
 
@@ -135,16 +141,18 @@ Setiap AI agent yang berinteraksi dengan codebase ini **WAJIB** mematuhi batasan
    - Pertahankan penggunaan Tailwind CSS v4 dan Alpine.js lokal; jangan memasukkan library CSS/JS lain (Bootstrap, jQuery, CDN script eksternal).
 2. **Dilarang Refactor Arsitektur Berjalan Tanpa Instruksi**:
    - Dilarang keras mengubah atau me-refactor arsitektur utama yang sudah berjalan tanpa instruksi eksplisit dari pengguna.
-   - Dilarang mengubah struktur rute web dan API yang sudah digunakan oleh front-end dan live feed spreadsheet (`proposals.*`, `suggestions.*`, `exports.*`).
+   - Dilarang mengubah struktur rute web dan API utama (`auth.*`, `management.*`, `proposals.*`, `proposals.items.*`, `suggestions.*`, `exports.*`).
    - Dilarang mengubah skema SQLite WAL atau memindahkan database ke provider lain tanpa instruksi eksplisit.
-   - Sifat formulir dokter (`GET /` dan `POST /proposals`) adalah **zero-friction** (tanpa login/auth/PIN). Jangan pasang authentication guard pada form ini.
+   - Koneksi MySQL `sik2` wajib selalu bersifat **read-only** (`SELECT` saja); dilarang menulis ke database `sik2`.
 3. **Integritas Basis Data & Proteksi Migrasi**:
-   - **DILARANG MERUSAK SKEMA LAMA**: Jangan pernah membuat file migrasi baru yang me-drop atau me-rename tabel/kolom yang sedang berjalan (`proposals`, `proposal_items`, `reference_medicines`) tanpa instruksi eksplisit.
+   - **DILARANG MERUSAK SKEMA LAMA**: Jangan pernah membuat file migrasi baru yang me-drop atau me-rename tabel/kolom yang sedang berjalan (`proposals`, `proposal_items`, `doctors`, `principals`, `medicines`, `formulary_periods`, `doctor_passcodes`, `reference_medicines`) tanpa instruksi eksplisit.
    - Jika perlu menambahkan kolom baru, gunakan migrasi terpisah yang bersifat aditif (`nullable` atau memiliki `default`).
    - Jangan pernah menjalankan `migrate:fresh` di lingkungan selain pengujian lokal/testing.
-4. **Keamanan & Sanitasi Feed**:
-   - Live CSV feed (`/exports/proposals.csv`) wajib mempertahankan validasi `FORMULARY_FEED_TOKEN` menggunakan fungsi waktu-konstan `hash_equals()`.
-   - Setiap nilai teks yang dikeluarkan ke CSV atau XLSX wajib melalui `SpreadsheetSanitizer::sanitizeCell()` untuk mencegah CSV Formula Injection.
+4. **Keamanan, Isolasi Peran & Sanitasi Export**:
+   - Seluruh rute aplikasi (kecuali `GET /gate`, `POST /auth/passcode`, dan `POST /auth/logout`) wajib dilindungi middleware `formulary.auth`, dan rute admin (`/management*`, `POST /auth/reviewer-name`, `PATCH /proposals/items/{item}/review`, `/exports/*`, `/api/suggestions/doctors`) wajib dilindungi `formulary.admin`.
+   - **Isolasi Dokter**: Rekapitulasi dokter dan respons JSON edit item dokter **dilarang keras** mengekspos kolom harga (`base_price`, `purchase_price`, `apol_price`, `principle_offer_price`) atau `vendor_notes`, dan dokter hanya boleh memodifikasi/menghapus item miliknya sendiri yang berstatus `pending` saat periode berstatus `full`.
+   - **Vendor-Safe Export**: Export Per Principle (`ProposalExportService::generatePrincipleXlsx()`) wajib mengecualikan `purchase_price`, `doctor_name`, `proposal_date`, `clinical_justification`, `review_status`, dan `review_notes`.
+   - Setiap nilai teks yang dikeluarkan ke XLSX wajib melalui `SpreadsheetSanitizer::sanitizeCell()` untuk mencegah Formula Injection.
 
 ---
 
@@ -162,19 +170,23 @@ php artisan serve
 npm run dev
 ```
 
-### 4.2 Manajemen Database & Migrasi
+### 4.2 Manajemen Database, Migrasi & Sinkronisasi SIMRS
 ```bash
 # Menjalankan migrasi database
 php artisan migrate
 
-# Reset database & seed awal (HANYA untuk dev awal lokal)
-php artisan migrate:fresh --seed
+# Sinkronisasi data master dokter, principle, dan obat aktif dari SIMRS sik2
+php artisan formulary:sync-sik2
 
-# Menjalankan seeder gabungan data riil (API Dokter Portal Sifast + CSV Obat Referensi)
-php artisan db:seed --class=FormulariumDataSeeder
+# Sinkronisasi parsial hanya entitas tertentu (doctors | principals | medicines)
+php artisan formulary:sync-sik2 --only=medicines
 
-# Impor manual kamus referensi obat dari CSV
-php artisan formulary:import-csv database/seeders/data/formulary_medicines.csv
+# Hot-backup atomic database SQLite (rotasi 30 hari)
+php artisan formulary:backup
+
+# Normalisasi nama principle historis (simulasi & eksekusi)
+php artisan formulary:normalize-principals --dry-run
+php artisan formulary:normalize-principals
 ```
 
 ### 4.3 Kompilasi Aset Frontend
@@ -188,7 +200,7 @@ npm run dev
 
 ### 4.4 Pengujian (Testing) & Standarisasi Kode
 ```bash
-# Menjalankan seluruh suite Pest PHP (88 tests, 510 assertions)
+# Menjalankan seluruh suite Pest PHP (85 tests, 652 assertions)
 ./vendor/bin/pest
 
 # Menjalankan test via artisan/composer

@@ -7,6 +7,7 @@ namespace App\Models;
 use Database\Factories\ProposalFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Proposal extends Model
@@ -18,9 +19,11 @@ class Proposal extends Model
      * @var list<string>
      */
     protected $fillable = [
+        'doctor_id',
         'doctor_name',
         'proposal_date',
         'period_year',
+        'period_month',
         'notes',
     ];
 
@@ -30,9 +33,19 @@ class Proposal extends Model
     protected function casts(): array
     {
         return [
+            'doctor_id' => 'integer',
             'proposal_date' => 'date',
             'period_year' => 'integer',
+            'period_month' => 'integer',
         ];
+    }
+
+    /**
+     * @return BelongsTo<Doctor, $this>
+     */
+    public function doctor(): BelongsTo
+    {
+        return $this->belongsTo(Doctor::class);
     }
 
     /**

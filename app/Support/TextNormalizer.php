@@ -55,4 +55,23 @@ class TextNormalizer
 
         return self::PRINCIPAL_ALIASES[$lower] ?? $stripped;
     }
+
+    /**
+     * Normalizes active ingredient strings from SIMRS `letak_barang`, returning null
+     * for empty, dash-only, or storage-location values.
+     */
+    public static function normalizeActiveIngredient(?string $value): ?string
+    {
+        $collapsed = self::collapseWhitespace($value);
+
+        if ($collapsed === '' || preg_match('/^-+$/', $collapsed)) {
+            return null;
+        }
+
+        if (preg_match('/\b(?:gudang|rak|lemari|etalase|implan|ruang)\b/ui', $collapsed) === 1) {
+            return null;
+        }
+
+        return $collapsed;
+    }
 }

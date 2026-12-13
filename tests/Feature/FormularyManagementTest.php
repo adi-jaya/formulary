@@ -1,0 +1,252 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Models\Doctor;
+use App\Models\DoctorPasscode;
+use App\Models\FormularyPeriod;
+use App\Models\Proposal;
+use App\Services\PasscodeService;
+use Carbon\Carbon;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
+
+uses(RefreshDatabase::class);
+
+it('redirects guests to gate and forbids doctors from accessing management routes', function (): void {
+    $doctor = Doctor::factory()->create();
+
+    $this->get(route('management.index'))->assertRedirect(route('auth.gate'));
+
+    $this->actingAsDoctor($doctor)
+        ->get(route('management.index'))
+        ->assertForbidden();
+
+    $this->actingAsDoctor($doctor)
+        ->put(route('management.period.update'), [
+            'period_year' => 2026,
+            'open_month' => 11,
+            'is_open' => true,
+        ])
+        ->assertForbidden();
+
+    $this->actingAsDoctor($doctor)
+        ->post(route('management.passcodes.generate-all'), ['period_year' => 2026])
+        ->assertForbidden();
+
+    $this->actingAsDoctor($doctor)
+        ->post(route('management.passcodes.regenerate', $doctor), ['period_year' => 2026])
+        ->assertForbidden();
+
+    $this->actingAsDoctor($doctor)
+        ->post(route('management.sync-sik2'))
+        ->assertForbidden();
+});
+
+it('allows admin to view management page and update formulary period with passcode open_month sync', function (): void {
+    $doctor = Doctor::factory()->create();
+    $passcode = DoctorPasscode::factory()->create([
+        'doctor_id' => $doctor->id,
+        'period_year' => 2026,
+        'open_month' => 10,
+    ]);
+
+    $this->actingAsAdmin('apt. Siti Rahma')
+        ->put(route('management.period.update'), [
+            'period_year' => 2026,
+            'open_month' => 11,
+            'is_open' => '1',
+        ])
+        ->assertRedirect(route('management.index', ['year' => 2026]));
+
+    $period = FormularyPeriod::where('period_year', 2026)->first();
+    expect($period)->not->toBeNull()
+        ->and($period->open_month)->toBe(11)
+        ->and($period->is_open)->toBeTrue()
+        ->and($period->updated_by)->toBe('apt. Siti Rahma')
+        ->and($passcode->fresh()->open_month)->toBe(11);
+});
+
+it('generates passcodes only for active doctors without one in the target period', function (): void {
+    FormularyPeriod::factory()->create([
+        'period_year' => 2026,
+        'open_month' => 11,
+        'is_open' => true,
+    ]);
+
+    $docWithExisting = Doctor::factory()->create(['is_active' => true]);
+    $docWithout = Doctor::factory()->create(['is_active' => true]);
+    $docInactive = Doctor::factory()->create(['is_active' => false]);
+
+    $existingPasscode = DoctorPasscode::factory()->create([
+        'doctor_id' => $docWithExisting->id,
+        'period_year' => 2026,
+        'open_month' => 11,
+    ]);
+    $oldHash = $existingPasscode->passcode_hash;
+
+    $this->actingAsAdmin()
+        ->post(route('management.passcodes.generate-all'), ['period_year' => 2026])
+        ->assertRedirect(route('management.index', ['year' => 2026]))
+        ->assertSessionHas('status', 'Berhasil membuat 1 passcode baru (1 dokter sudah memiliki passcode).');
+
+    expect($existingPasscode->fresh()->passcode_hash)->toBe($oldHash)
+        ->and(DoctorPasscode::where('doctor_id', $docWithout->id)->where('period_year', 2026)->exists())->toBeTrue()
+        ->and(DoctorPasscode::where('doctor_id', $docInactive->id)->exists())->toBeFalse();
+});
+
+it('regenerates a different passcode for a doctor and invalidates the old passcode', function (): void {
+    FormularyPeriod::factory()->create([
+        'period_year' => 2026,
+        'open_month' => 11,
+        'is_open' => true,
+    ]);
+
+    $doctor = Doctor::factory()->create(['is_active' => true]);
+    $service = app(PasscodeService::class);
+    $service->generateForAllActiveDoctors(2026, 11);
+
+    $passcode = DoctorPasscode::where('doctor_id', $doctor->id)->where('period_year', 2026)->firstOrFail();
+    $oldCode = $service->decryptCode($passcode);
+
+    $this->actingAsAdmin()
+        ->post(route('management.passcodes.regenerate', $doctor), ['period_year' => 2026])
+        ->assertRedirect(route('management.index', ['year' => 2026]));
+
+    $newCode = $service->decryptCode($passcode->fresh());
+    expect($newCode)->not->toBe($oldCode)
+        ->and(strlen($newCode))->toBe(6);
+
+    Carbon::setTestNow(Carbon::create(2026, 11, 10, 10, 0, 0, 'Asia/Jakarta'));
+    expect($service->verify($oldCode)['status'])->toBe('invalid')
+        ->and($service->verify($newCode)['status'])->toBe('doctor_full');
+    Carbon::setTestNow();
+});
+
+it('filters doctors by search and passcode/submission status and renders safe wa links', function (): void {
+    FormularyPeriod::factory()->create([
+        'period_year' => 2026,
+        'open_month' => 11,
+        'is_open' => true,
+    ]);
+
+    $docSubmitted = Doctor::factory()->create([
+        'name' => 'dr. Ahmad Nadhir Sp.U',
+        'specialty' => 'Urologi',
+        'phone' => '085706344433',
+    ]);
+    $docNoPhone = Doctor::factory()->create([
+        'name' => 'dr. Delfia Sp.A',
+        'specialty' => 'Anak',
+        'phone' => null,
+    ]);
+    $docNoPasscode = Doctor::factory()->create([
+        'name' => 'dr. Belum Passcode',
+        'specialty' => 'Bedah',
+    ]);
+
+    $service = app(PasscodeService::class);
+    $service->regenerateForDoctor($docSubmitted, 2026, 11);
+    $service->regenerateForDoctor($docNoPhone, 2026, 11);
+
+    $proposal = Proposal::factory()->create([
+        'doctor_id' => $docSubmitted->id,
+        'doctor_name' => $docSubmitted->name,
+        'period_year' => 2026,
+        'period_month' => 11,
+    ]);
+    $proposal->items()->create(['medicine_name' => 'Paracetamol 500mg']);
+
+    $respSubmitted = $this->actingAsAdmin()
+        ->get(route('management.index', ['year' => 2026, 'status' => 'submitted']))
+        ->assertOk();
+
+    $respSubmitted->assertSee('dr. Ahmad Nadhir Sp.U')
+        ->assertSee('Sudah Mengisi — 1 obat')
+        ->assertSee('https://wa.me/6285706344433?text=')
+        ->assertDontSee('dr. Delfia Sp.A')
+        ->assertDontSee('dr. Belum Passcode');
+
+    $respNoPasscode = $this->actingAsAdmin()
+        ->get(route('management.index', ['year' => 2026, 'status' => 'no_passcode']))
+        ->assertOk();
+
+    $respNoPasscode->assertSee('dr. Belum Passcode')
+        ->assertDontSee('dr. Ahmad Nadhir Sp.U');
+
+    $respSearch = $this->actingAsAdmin()
+        ->get(route('management.index', ['year' => 2026, 'search' => 'Anak']))
+        ->assertOk();
+
+    $respSearch->assertSee('dr. Delfia Sp.A')
+        ->assertSee('Nomor telepon dokter belum tersedia / tidak valid')
+        ->assertDontSee('dr. Ahmad Nadhir Sp.U');
+});
+
+it('handles manual sik2 sync from management page on success and failure', function (): void {
+    config([
+        'database.connections.sik2_mgmt_test' => [
+            'driver' => 'sqlite',
+            'database' => ':memory:',
+            'prefix' => '',
+            'foreign_key_constraints' => false,
+        ],
+        'formulary.sik2_connection' => 'sik2_mgmt_test',
+    ]);
+    DB::purge('sik2_mgmt_test');
+
+    $schema = Schema::connection('sik2_mgmt_test');
+    $schema->create('spesialis', fn ($t) => $t->string('kd_sps')->primary() && $t->string('nm_sps'));
+    $schema->create('dokter', function ($t): void {
+        $t->string('kd_dokter')->primary();
+        $t->string('nm_dokter');
+        $t->string('kd_sps')->nullable();
+        $t->string('no_telp')->nullable();
+        $t->string('status')->default('1');
+    });
+    $schema->create('industrifarmasi', function ($t): void {
+        $t->string('kode_industri')->primary();
+        $t->string('nama_industri');
+    });
+    $schema->create('databarang', function ($t): void {
+        $t->string('kode_brng')->primary();
+        $t->string('nama_brng');
+        $t->string('letak_barang')->nullable();
+        $t->string('kode_industri')->nullable();
+        $t->string('kdjns')->nullable();
+        $t->decimal('dasar', 15, 2)->default(0);
+        $t->decimal('h_beli', 15, 2)->default(0);
+        $t->string('status')->default('1');
+    });
+
+    DB::connection('sik2_mgmt_test')->table('dokter')->insert([
+        'kd_dokter' => 'D900',
+        'nm_dokter' => 'dr. Sync Mgmt',
+        'status' => '1',
+    ]);
+
+    $this->actingAsAdmin()
+        ->post(route('management.sync-sik2'), ['period_year' => 2026])
+        ->assertRedirect(route('management.index', ['year' => 2026]))
+        ->assertSessionHas('status', 'Sinkronisasi SIMRS (sik2) berhasil: 1 dokter, 0 principle, dan 0 obat aktif.');
+
+    // Failure path
+    config([
+        'database.connections.sik2_broken_mgmt' => [
+            'driver' => 'mysql',
+            'host' => '127.0.0.1',
+            'port' => '33069',
+            'database' => 'nonexistent',
+            'username' => 'x',
+            'password' => 'x',
+        ],
+        'formulary.sik2_connection' => 'sik2_broken_mgmt',
+    ]);
+    DB::purge('sik2_broken_mgmt');
+
+    $this->actingAsAdmin()
+        ->post(route('management.sync-sik2'), ['period_year' => 2026])
+        ->assertRedirect(route('management.index', ['year' => 2026]))
+        ->assertSessionHas('error');
+});

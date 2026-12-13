@@ -3,90 +3,90 @@
 declare(strict_types=1);
 
 use App\Models\Proposal;
+use App\Models\ProposalItem;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 
 uses(RefreshDatabase::class);
 
-it('renders review status badges and clinical transparency notes for all users without login', function (): void {
-    $proposal = Proposal::create([
+beforeEach(function (): void {
+    $this->actingAsAdmin('apt. Siti Rahma, S.Farm');
+});
+
+it('renders v2.0.0 review status badges, prices, duplicate doctor badges, and action buttons for admin', function (): void {
+    $proposal1 = Proposal::create([
         'doctor_name' => 'dr. Hasan Sp.PD',
         'proposal_date' => '2026-11-17',
         'period_year' => 2026,
     ]);
 
-    $proposal->items()->create([
+    $proposal1->items()->create([
+        'sik2_medicine_code' => 'OBT-01',
         'medicine_name' => 'Cefixime 100mg',
-        'review_status' => 'approved',
+        'active_ingredient' => 'Cefixime',
+        'base_price' => 12000,
+        'purchase_price' => 9500,
+        'apol_price' => 11000,
+        'principle_offer_price' => 10500,
+        'review_status' => ProposalItem::STATUS_DISETUJUI,
         'review_notes' => 'Disetujui untuk rawat jalan',
         'reviewer_name' => 'apt. Siti Rahma',
         'reviewed_at' => now(),
     ]);
 
-    $proposal->items()->create([
+    $proposal1->items()->create([
         'medicine_name' => 'Meropenem 1g',
-        'review_status' => 'rejected',
+        'review_status' => ProposalItem::STATUS_DITOLAK,
         'review_notes' => 'Ditolak karena belum ada PPAB',
     ]);
 
-    $proposal->items()->create([
+    $proposal1->items()->create([
         'medicine_name' => 'Levofloxacin 500mg',
-        'review_status' => 'substituted',
-        'review_notes' => 'Diarahkan substitusi ke Ciprofloxacin',
+        'review_status' => ProposalItem::STATUS_DIPERTIMBANGKAN,
+        'review_notes' => 'Menunggu negosiasi harga principle',
     ]);
 
-    $proposal->items()->create([
-        'medicine_name' => 'Amoxicillin Sirup',
-        'review_status' => 'pending',
+    $proposal2 = Proposal::create([
+        'doctor_name' => 'dr. Fatimah Sp.A',
+        'proposal_date' => '2026-11-18',
+        'period_year' => 2026,
+    ]);
+    $proposal2->items()->create([
+        'medicine_name' => 'Cefixime 100mg',
+        'review_status' => ProposalItem::STATUS_PENDING,
     ]);
 
     $response = $this->get(route('proposals.index'));
     $response->assertOk()
-        ->assertSee('Disetujui')
+        ->assertSee('Penelaah: apt. Siti Rahma, S.Farm')
+        ->assertSee('Daftar Obat Keseluruhan')
+        ->assertSee('Sudah Tersedia di SIMRS')
+        ->assertSee('Belum Tersedia di SIMRS')
+        ->assertSee('Analitik Konsensus')
+        ->assertSee('DISETUJUI')
         ->assertSee('Disetujui untuk rawat jalan')
-        ->assertSee('Ditolak')
+        ->assertSee('DITOLAK')
         ->assertSee('Ditolak karena belum ada PPAB')
-        ->assertSee('Substitusi')
-        ->assertSee('Diarahkan substitusi ke Ciprofloxacin')
-        ->assertSee('Menunggu')
-        ->assertSee('Mode Telaah KFT')
-        ->assertDontSee('Keluar Mode KFT')
-        ->assertDontSee('Edit Telaah');
+        ->assertSee('DIPERTIMBANGKAN')
+        ->assertSee('Menunggu negosiasi harga principle')
+        ->assertSee('Menunggu Telaah')
+        ->assertSee('2 Dokter')
+        ->assertSee('Rp 12.000')
+        ->assertSee('Rp 9.500')
+        ->assertSee('Rp 11.000')
+        ->assertSee('Rp 10.500')
+        ->assertSee('Telaah');
 });
 
-it('shows active KFT mode badge, reviewer name, and Keluar Mode KFT button when session is authenticated', function (): void {
-    $proposal = Proposal::create([
-        'doctor_name' => 'dr. Fatimah Sp.A',
-        'proposal_date' => '2026-11-17',
-        'period_year' => 2026,
-    ]);
-
-    $proposal->items()->create([
-        'medicine_name' => 'Paracetamol Drop',
-        'review_status' => 'pending',
-    ]);
-
-    $response = $this->withSession([
-        'kft_authenticated' => true,
-        'reviewer_name' => 'apt. Siti Rahma, S.Farm',
-    ])->get(route('proposals.index'));
-
-    $response->assertOk()
-        ->assertSee('Mode KFT Aktif')
-        ->assertSee('apt. Siti Rahma, S.Farm')
-        ->assertSee('Keluar Mode KFT')
-        ->assertSee('Edit Telaah')
-        ->assertDontSee('Mode Telaah KFT');
-});
-
-it('filters recap items by review_status in ProposalRecapController', function (): void {
+it('filters recap items by v2.0.0 review_status and SIMRS availability tabs', function (): void {
     $p1 = Proposal::create([
         'doctor_name' => 'dr. A Sp.PD',
         'proposal_date' => '2026-11-17',
         'period_year' => 2026,
     ]);
     $p1->items()->create([
-        'medicine_name' => 'Obat Disetujui',
-        'review_status' => 'approved',
+        'sik2_medicine_code' => 'SIMRS-1',
+        'medicine_name' => 'Obat Disetujui SIMRS',
+        'review_status' => ProposalItem::STATUS_DISETUJUI,
     ]);
 
     $p2 = Proposal::create([
@@ -95,17 +95,23 @@ it('filters recap items by review_status in ProposalRecapController', function (
         'period_year' => 2026,
     ]);
     $p2->items()->create([
-        'medicine_name' => 'Obat Menunggu',
-        'review_status' => 'pending',
+        'sik2_medicine_code' => null,
+        'medicine_name' => 'Obat Baru Menunggu',
+        'review_status' => ProposalItem::STATUS_PENDING,
     ]);
 
-    $responseApproved = $this->get(route('proposals.index', ['review_status' => 'approved']));
-    $responseApproved->assertOk()
-        ->assertSee('Obat Disetujui')
-        ->assertDontSee('Obat Menunggu');
+    $this->get(route('proposals.index', ['review_status' => ProposalItem::STATUS_DISETUJUI]))
+        ->assertOk()
+        ->assertSee('Obat Disetujui SIMRS')
+        ->assertDontSee('Obat Baru Menunggu');
 
-    $responsePending = $this->get(route('proposals.index', ['review_status' => 'pending']));
-    $responsePending->assertOk()
-        ->assertSee('Obat Menunggu')
-        ->assertDontSee('Obat Disetujui');
+    $this->get(route('proposals.index', ['tab' => 'available']))
+        ->assertOk()
+        ->assertSee('Obat Disetujui SIMRS')
+        ->assertDontSee('Obat Baru Menunggu');
+
+    $this->get(route('proposals.index', ['tab' => 'unavailable']))
+        ->assertOk()
+        ->assertSee('Obat Baru Menunggu')
+        ->assertDontSee('Obat Disetujui SIMRS');
 });

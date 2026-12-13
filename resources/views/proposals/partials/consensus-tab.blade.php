@@ -170,7 +170,49 @@
                                 <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-slate-100 text-slate-500">
                                     {{ $consensusItem->total_proposals_count }} Usulan
                                 </span>
+
+                                @if (!empty($consensusItem->in_simrs))
+                                    <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200/70">
+                                        Ada di SIMRS
+                                    </span>
+                                @else
+                                    <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-100 text-slate-600 border border-slate-200">
+                                        Belum di SIMRS
+                                    </span>
+                                @endif
                             </div>
+
+                            @if (!empty($consensusItem->active_ingredient))
+                                <p class="text-xs text-slate-500">
+                                    <span class="font-medium text-slate-400">Bahan Aktif:</span> {{ $consensusItem->active_ingredient }}
+                                </p>
+                            @endif
+
+                            <!-- Price Summary Pills -->
+                            @if ($consensusItem->base_price !== null || $consensusItem->purchase_price !== null || $consensusItem->apol_price !== null || $consensusItem->principle_offer_price !== null)
+                                <div class="flex items-center flex-wrap gap-2 pt-0.5 text-[11px]">
+                                    @if ($consensusItem->base_price !== null)
+                                        <span class="px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-mono">
+                                            Dasar: Rp {{ number_format((float) $consensusItem->base_price, 0, ',', '.') }}
+                                        </span>
+                                    @endif
+                                    @if ($consensusItem->purchase_price !== null)
+                                        <span class="px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-mono">
+                                            Beli: Rp {{ number_format((float) $consensusItem->purchase_price, 0, ',', '.') }}
+                                        </span>
+                                    @endif
+                                    @if ($consensusItem->apol_price !== null)
+                                        <span class="px-2 py-0.5 rounded bg-sky-50 text-sky-800 border border-sky-200 font-mono font-semibold">
+                                            APOL: Rp {{ number_format((float) $consensusItem->apol_price, 0, ',', '.') }}
+                                        </span>
+                                    @endif
+                                    @if ($consensusItem->principle_offer_price !== null)
+                                        <span class="px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200 font-mono font-semibold">
+                                            Principle: Rp {{ number_format((float) $consensusItem->principle_offer_price, 0, ',', '.') }}
+                                        </span>
+                                    @endif
+                                </div>
+                            @endif
 
                             <!-- Principal / Manufacturer Pills -->
                             @if (!empty($consensusItem->principals))
@@ -231,9 +273,14 @@
                                             </span>
                                         @endif
                                     </div>
-                                    <span class="text-[11px] text-slate-400 font-medium whitespace-nowrap">
-                                        {{ \Carbon\Carbon::parse($prop->proposal_date)->translatedFormat('d M Y') }}
-                                    </span>
+                                    <div class="text-right space-y-1">
+                                        <span class="text-[11px] text-slate-400 font-medium whitespace-nowrap block">
+                                            {{ \Carbon\Carbon::parse($prop->proposal_date)->translatedFormat('d M Y') }}
+                                        </span>
+                                        <span class="inline-block px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-100 text-slate-700">
+                                            {{ \App\Models\ProposalItem::labelForStatus($prop->review_status ?? null) }}
+                                        </span>
+                                    </div>
                                 </div>
 
                                 @if ($prop->clinical_justification)

@@ -4,7 +4,6 @@ import Alpine from 'alpinejs';
 Alpine.data('proposalForm', () => {
     let initialData = {
         initialItems: [],
-        initialDoctor: '',
         initialNotes: '',
         hasOldInput: false,
         hasFlashSuccess: false,
@@ -18,35 +17,42 @@ Alpine.data('proposalForm', () => {
         }
     }
 
+    const emptyItem = () => ({
+        medicine_name: '',
+        sik2_medicine_code: '',
+        active_ingredient: '',
+        principal_name: '',
+        clinical_justification: '',
+        autoFilledPrincipal: false,
+        autoFilledIngredient: false,
+    });
+
     const initialItems = initialData.initialItems && initialData.initialItems.length
         ? initialData.initialItems.map((it) => ({
             medicine_name: it.medicine_name || '',
+            sik2_medicine_code: it.sik2_medicine_code || '',
+            active_ingredient: it.active_ingredient || '',
             principal_name: it.principal_name || '',
             clinical_justification: it.clinical_justification || '',
-            autoFilled: false,
+            autoFilledPrincipal: false,
+            autoFilledIngredient: false,
         }))
-        : [{ medicine_name: '', principal_name: '', clinical_justification: '', autoFilled: false }];
+        : [emptyItem()];
 
     return {
-        doctorInput: initialData.initialDoctor || '',
-        doctorSuggestions: [],
-        doctorIsOpen: false,
-        doctorLoading: false,
-        doctorHighlightedIndex: -1,
-        doctorDebounceTimer: null,
-        doctorAbortController: null,
         items: initialItems,
         notes: initialData.initialNotes || '',
         submitting: false,
+        showCommitModal: false,
+        duplicateError: '',
         isKeyboardVisible: false,
 
         // Draft Management State
-        storageKey: 'formulary_draft_v1',
+        storageKey: initialData.draftKey || 'formulary_draft_v2',
         isDraftRestored: false,
         autoSaveTimer: null,
 
         init() {
-            // Priority 1: Submission success -> unconditionally purge draft
             if (initialData.hasFlashSuccess) {
                 try {
                     localStorage.removeItem(this.storageKey);
@@ -54,26 +60,26 @@ Alpine.data('proposalForm', () => {
                     console.warn('LocalStorage access error on purge', e);
                 }
             } else if (!initialData.hasOldInput) {
-                // Priority 2 & 3: Clean fresh form -> restore draft from localStorage if available (skipped if old input exists)
                 try {
                     const rawDraft = localStorage.getItem(this.storageKey);
                     if (rawDraft) {
                         const parsed = JSON.parse(rawDraft);
-                        const hasDoctor = typeof parsed.doctorInput === 'string' && parsed.doctorInput.trim() !== '';
                         const hasNotes = typeof parsed.notes === 'string' && parsed.notes.trim() !== '';
                         const hasItems = Array.isArray(parsed.items) && parsed.items.some(
                             (it) => typeof it.medicine_name === 'string' && it.medicine_name.trim() !== ''
                         );
 
-                        if (hasDoctor || hasNotes || hasItems) {
-                            this.doctorInput = parsed.doctorInput || '';
+                        if (hasNotes || hasItems) {
                             this.notes = parsed.notes || '';
                             if (Array.isArray(parsed.items) && parsed.items.length > 0) {
                                 this.items = parsed.items.map((it) => ({
                                     medicine_name: it.medicine_name || '',
+                                    sik2_medicine_code: it.sik2_medicine_code || '',
+                                    active_ingredient: it.active_ingredient || '',
                                     principal_name: it.principal_name || '',
                                     clinical_justification: it.clinical_justification || '',
-                                    autoFilled: Boolean(it.autoFilled),
+                                    autoFilledPrincipal: Boolean(it.autoFilledPrincipal),
+                                    autoFilledIngredient: Boolean(it.autoFilledIngredient),
                                 }));
                             }
                             this.isDraftRestored = true;
@@ -84,12 +90,12 @@ Alpine.data('proposalForm', () => {
                 }
             }
 
-            // Setup reactive deep watchers for auto-save
-            this.$watch('doctorInput', () => this.scheduleAutoSave());
             this.$watch('notes', () => this.scheduleAutoSave());
-            this.$watch('items', () => this.scheduleAutoSave(), { deep: true });
+            this.$watch('items', () => {
+                this.duplicateError = '';
+                this.scheduleAutoSave();
+            }, { deep: true });
 
-            // Tab Guard: Prompt user before leaving with unsaved changes
             window.addEventListener('beforeunload', (e) => {
                 if (this.submitting) return;
                 if (this.hasUnsavedChanges()) {
@@ -98,7 +104,6 @@ Alpine.data('proposalForm', () => {
                 }
             });
 
-            // Mobile Virtual Keyboard Detection via Visual Viewport
             if (window.visualViewport) {
                 let baseHeight = window.visualViewport.height;
                 const checkKeyboard = () => {
@@ -115,15 +120,36 @@ Alpine.data('proposalForm', () => {
             }
         },
 
+        normalizeMedicineKey(name) {
+            return (name || '').trim().replace(/\s+/g, ' ').toLowerCase();
+        },
+
+        isDuplicate(index) {
+            const currentKey = this.normalizeMedicineKey(this.items[index]?.medicine_name);
+            if (!currentKey) return false;
+            return this.items.some((it, idx) => idx !== index && this.normalizeMedicineKey(it.medicine_name) === currentKey);
+        },
+
+        hasDuplicates() {
+            const seen = new Set();
+            for (const it of this.items) {
+                const key = this.normalizeMedicineKey(it.medicine_name);
+                if (!key) continue;
+                if (seen.has(key)) return true;
+                seen.add(key);
+            }
+            return false;
+        },
+
         isFormEmpty() {
-            const noDoctor = !this.doctorInput || this.doctorInput.trim() === '';
             const noNotes = !this.notes || this.notes.trim() === '';
             const noItems = !this.items || this.items.length === 0 || this.items.every(
                 (it) => (!it.medicine_name || it.medicine_name.trim() === '') &&
+                        (!it.active_ingredient || it.active_ingredient.trim() === '') &&
                         (!it.principal_name || it.principal_name.trim() === '') &&
                         (!it.clinical_justification || it.clinical_justification.trim() === '')
             );
-            return noDoctor && noNotes && noItems;
+            return noNotes && noItems;
         },
 
         scheduleAutoSave() {
@@ -143,7 +169,6 @@ Alpine.data('proposalForm', () => {
                 }
 
                 const payload = {
-                    doctorInput: this.doctorInput,
                     items: this.items,
                     notes: this.notes,
                     savedAt: Date.now(),
@@ -161,139 +186,62 @@ Alpine.data('proposalForm', () => {
                 console.warn('Failed to clear draft from localStorage', e);
             }
 
-            this.doctorInput = '';
             this.notes = '';
-            this.items = [{ medicine_name: '', principal_name: '', clinical_justification: '', autoFilled: false }];
+            this.items = [emptyItem()];
             this.isDraftRestored = false;
-        },
-
-        handleDoctorInput(e) {
-            clearTimeout(this.doctorDebounceTimer);
-            if (this.doctorAbortController) {
-                this.doctorAbortController.abort();
-                this.doctorAbortController = null;
-            }
-
-            const val = e.target.value.trim();
-            this.doctorHighlightedIndex = -1;
-
-            if (val.length < 1) {
-                this.doctorSuggestions = [];
-                this.doctorIsOpen = false;
-                this.doctorLoading = false;
-                return;
-            }
-
-            this.doctorLoading = true;
-            this.doctorIsOpen = true;
-
-            this.doctorDebounceTimer = setTimeout(() => {
-                if (this.doctorInput.trim().length < 1) {
-                    this.doctorSuggestions = [];
-                    this.doctorIsOpen = false;
-                    this.doctorLoading = false;
-                    return;
-                }
-
-                this.doctorAbortController = new AbortController();
-                fetch(`/api/suggestions/doctors?q=${encodeURIComponent(val)}`, {
-                    signal: this.doctorAbortController.signal,
-                })
-                    .then((res) => res.json())
-                    .then((json) => {
-                        if (this.doctorInput.trim().length < 1) {
-                            this.doctorSuggestions = [];
-                            this.doctorIsOpen = false;
-                            this.doctorLoading = false;
-                            return;
-                        }
-                        this.doctorSuggestions = json.data || [];
-                        this.doctorLoading = false;
-                        this.doctorIsOpen = true;
-                    })
-                    .catch((err) => {
-                        if (err && err.name === 'AbortError') return;
-                        this.doctorSuggestions = [];
-                        this.doctorLoading = false;
-                    });
-            }, 200);
-        },
-
-        navigateDoctorDown() {
-            if (!this.doctorIsOpen) return;
-            const max = this.doctorSuggestions.length - 1;
-            if (this.doctorHighlightedIndex < max) {
-                this.doctorHighlightedIndex++;
-            }
-        },
-
-        navigateDoctorUp() {
-            if (!this.doctorIsOpen) return;
-            if (this.doctorHighlightedIndex > 0) {
-                this.doctorHighlightedIndex--;
-            }
-        },
-
-        selectDoctorHighlighted() {
-            if (
-                this.doctorHighlightedIndex >= 0 &&
-                this.doctorSuggestions[this.doctorHighlightedIndex]
-            ) {
-                this.selectDoctor(this.doctorSuggestions[this.doctorHighlightedIndex].name);
-            } else if (this.doctorInput.trim() !== '') {
-                this.doctorIsOpen = false;
-            }
-        },
-
-        selectDoctor(name) {
-            clearTimeout(this.doctorDebounceTimer);
-            if (this.doctorAbortController) {
-                this.doctorAbortController.abort();
-                this.doctorAbortController = null;
-            }
-            this.doctorInput = name;
-            this.doctorIsOpen = false;
-            this.doctorLoading = false;
-            this.doctorHighlightedIndex = -1;
-            this.doctorSuggestions = [];
-        },
-
-        closeDoctorDropdown() {
-            this.doctorIsOpen = false;
-            this.doctorHighlightedIndex = -1;
+            this.duplicateError = '';
         },
 
         hasUnsavedChanges() {
             if (this.submitting) return false;
-            const hasDoctor = Boolean(this.doctorInput && this.doctorInput.trim() !== '');
             const hasNotes = Boolean(this.notes && this.notes.trim() !== '');
             const hasItems = Array.isArray(this.items) && this.items.some(
-                (it) => Boolean(it.medicine_name?.trim() || it.principal_name?.trim() || it.clinical_justification?.trim())
+                (it) => Boolean(
+                    it.medicine_name?.trim() ||
+                    it.active_ingredient?.trim() ||
+                    it.principal_name?.trim() ||
+                    it.clinical_justification?.trim()
+                )
             );
-            return hasDoctor || hasNotes || hasItems;
+            return hasNotes || hasItems;
         },
 
-        submitForm() {
+        openCommitModal() {
             if (this.submitting) return;
             const form = document.getElementById('proposal-form');
             if (!form) return;
 
-            // Trigger standard HTML5 validation
             if (typeof form.reportValidity === 'function' && !form.reportValidity()) {
                 return;
             }
 
-            this.submitting = true;
-            if (typeof form.requestSubmit === 'function') {
-                form.requestSubmit();
-            } else {
-                form.submit();
+            if (this.hasDuplicates()) {
+                this.duplicateError = 'Terdapat nama obat yang sama pada lebih dari satu baris. Mohon perbaiki sebelum mengirim usulan.';
+                return;
             }
+
+            this.duplicateError = '';
+            this.showCommitModal = true;
+        },
+
+        confirmSubmit() {
+            if (this.submitting) return;
+            const form = document.getElementById('proposal-form');
+            if (!form) return;
+
+            this.showCommitModal = false;
+            this.submitting = true;
+            try {
+                localStorage.removeItem(this.storageKey);
+            } catch (e) {
+                // ignore storage errors
+            }
+            form.submit();
         },
 
         addItem() {
             if (this.items.length < 50) {
-                this.items.push({ medicine_name: '', principal_name: '', clinical_justification: '', autoFilled: false });
+                this.items.push(emptyItem());
                 this.$nextTick(() => {
                     const inputs = document.querySelectorAll('[data-medicine-input]');
                     if (inputs.length > 0) {
@@ -325,6 +273,11 @@ Alpine.data('medicineAutocomplete', (item) => ({
             this.abortController = null;
         }
 
+        // Reset SIMRS code when user manually edits medicine name
+        if ('sik2_medicine_code' in item) {
+            item.sik2_medicine_code = '';
+        }
+
         const val = e.target.value.trim();
         this.highlightedIndex = -1;
         if (val.length < 1) {
@@ -334,7 +287,7 @@ Alpine.data('medicineAutocomplete', (item) => ({
         }
 
         this.debounceTimer = setTimeout(() => {
-            if (item.medicine_name.trim().length < 1) {
+            if ((item.medicine_name || '').trim().length < 1) {
                 this.suggestions = [];
                 this.isOpen = false;
                 return;
@@ -346,7 +299,7 @@ Alpine.data('medicineAutocomplete', (item) => ({
             })
                 .then((res) => res.json())
                 .then((json) => {
-                    if (item.medicine_name.trim().length < 1) {
+                    if ((item.medicine_name || '').trim().length < 1) {
                         this.suggestions = [];
                         this.isOpen = false;
                         return;
@@ -389,9 +342,16 @@ Alpine.data('medicineAutocomplete', (item) => ({
             this.abortController = null;
         }
         item.medicine_name = sug.medicine_name;
-        if (sug.principal_name && (!item.principal_name || item.autoFilled)) {
+        if ('sik2_medicine_code' in item) {
+            item.sik2_medicine_code = sug.sik2_medicine_code || '';
+        }
+        if ('active_ingredient' in item && sug.active_ingredient && (!item.active_ingredient || item.autoFilledIngredient)) {
+            item.active_ingredient = sug.active_ingredient;
+            item.autoFilledIngredient = true;
+        }
+        if (sug.principal_name && (!item.principal_name || item.autoFilledPrincipal)) {
             item.principal_name = sug.principal_name;
-            item.autoFilled = true;
+            item.autoFilledPrincipal = true;
         }
         this.suggestions = [];
         this.isOpen = false;
@@ -412,7 +372,7 @@ Alpine.data('principalAutocomplete', (item) => ({
             this.abortController = null;
         }
 
-        item.autoFilled = false;
+        item.autoFilledPrincipal = false;
         const val = e.target.value.trim();
         this.highlightedIndex = -1;
         if (val.length < 1) {
@@ -477,7 +437,7 @@ Alpine.data('principalAutocomplete', (item) => ({
             this.abortController = null;
         }
         item.principal_name = name;
-        item.autoFilled = false;
+        item.autoFilledPrincipal = false;
         this.suggestions = [];
         this.isOpen = false;
     },

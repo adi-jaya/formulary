@@ -14,6 +14,6 @@ Schedule::command('formulary:backup')
     ->dailyAt('02:00')
     ->runInBackground();
 
-Schedule::command('formulary:sync-doctors')
+Schedule::command('formulary:sync-sik2')
     ->twiceDaily(6, 18)
     ->runInBackground();
