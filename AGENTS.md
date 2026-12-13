@@ -153,6 +153,14 @@ Setiap AI agent yang berinteraksi dengan codebase ini **WAJIB** mematuhi batasan
    - **Isolasi Dokter**: Rekapitulasi dokter dan respons JSON edit item dokter **dilarang keras** mengekspos kolom harga (`base_price`, `purchase_price`, `apol_price`, `principle_offer_price`) atau `vendor_notes`, dan dokter hanya boleh memodifikasi/menghapus item miliknya sendiri yang berstatus `pending` saat periode berstatus `full`.
    - **Vendor-Safe Export**: Export Per Principle (`ProposalExportService::generatePrincipleXlsx()`) wajib mengecualikan `purchase_price`, `doctor_name`, `proposal_date`, `clinical_justification`, `review_status`, dan `review_notes`.
    - Setiap nilai teks yang dikeluarkan ke XLSX wajib melalui `SpreadsheetSanitizer::sanitizeCell()` untuk mencegah Formula Injection.
+5. **Pelaporan Pasca-Tugas & Checklist Persiapan Pengguna (Wajib Proaktif)**:
+   - Setiap selesai mengimplementasikan fitur, memperbaiki bug, atau mengeksekusi task apa pun, agent **WAJIB** tidak hanya melaporkan apa yang telah dikerjakan, tetapi juga secara proaktif menyertakan bagian **"Yang Perlu Disiapkan / Dikonfigurasi untuk Review & Uji Coba"**.
+   - Sebelum menutup respons akhir, agent **WAJIB** memeriksa dan menyebutkan secara eksplisit seluruh tindakan yang perlu dilakukan pengguna, meliputi:
+     - **Sinkronisasi `.env` vs `.env.example`**: Periksa selisih variabel di `.env` aktif terhadap `.env.example` dan `config/*.php`. Sebutkan secara spesifik key baru yang wajib ditambahkan, key yang berubah, serta key usang yang sudah bisa dihapus. Jangan menimpa rahasia/kredensial di `.env` tanpa izin pengguna, tetapi tawarkan untuk membantu merapikannya.
+     - **Migrasi, Sinkronisasi Data & Cache**: Sebutkan perintah yang perlu dijalankan di lingkungan lokal/produksi (misal `php artisan migrate`, `php artisan formulary:sync-sik2`, `php artisan optimize:clear`).
+     - **Dependensi, Build & Layanan**: Informasikan jika diperlukan `composer install`, `npm install`, `npm run build`, restart server/queue, atau ekstensi PHP tertentu.
+     - **Panduan Singkat Uji Coba Langsung**: Sertakan langkah ringkas untuk review langsung oleh pengguna (URL/halaman yang dibuka, role/passcode uji, prasyarat data seperti periode aktif atau koneksi `sik2`, serta alur utama yang perlu diverifikasi).
+   - Jika tidak ada konfigurasi atau persiapan tambahan yang dibutuhkan, agent tetap **WAJIB** menyatakannya secara eksplisit (misal: *"Tidak ada perubahan `.env`, migrasi, atau konfigurasi tambahan yang diperlukan"*), agar jelas bahwa pemeriksaan tersebut benar-benar sudah dilakukan.
 
 ---
 
