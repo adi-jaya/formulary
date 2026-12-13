@@ -14,17 +14,6 @@
             </div>
 
             <div class="flex items-center flex-wrap gap-2.5">
-                <!-- Reviewer Name Badge & Quick Editor -->
-                <div class="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs font-semibold shadow-2xs">
-                    <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
-                    <span>Penelaah: {{ $reviewerName }}</span>
-                    <button type="button"
-                            @click="showReviewerModal = true"
-                            class="text-[11px] underline text-emerald-700 hover:text-emerald-900 cursor-pointer ml-1">
-                        Ubah
-                    </button>
-                </div>
-
                 @if (Route::has('exports.batch.xlsx'))
                     <a href="{{ route('exports.batch.xlsx', array_merge(request()->query(), ['scope' => $activeTab === 'available' ? 'available' : ($activeTab === 'unavailable' ? 'unavailable' : 'all')])) }}"
                        class="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold shadow-xs transition-all">
@@ -223,7 +212,7 @@
 
         <!-- Data Table Card -->
         <div class="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
-            <div class="overflow-x-auto">
+            <div class="overflow-x-auto @container">
                 <table class="w-full text-left text-xs text-slate-700">
                     <thead class="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold text-slate-600 uppercase tracking-wider">
                         <tr>
@@ -385,9 +374,11 @@
                             </tr>
                         @empty
                             <tr>
-                                <td colspan="15" class="py-12 text-center text-slate-400">
-                                    <p class="font-medium text-slate-600">Tidak ada usulan obat yang cocok dengan filter saat ini.</p>
-                                    <p class="text-xs text-slate-400 mt-1">Coba ubah kata kunci atau hapus beberapa filter pencarian.</p>
+                                <td colspan="15" class="p-0 text-slate-400">
+                                    <div class="sticky left-0 w-[100cqw] py-12 px-4 text-center">
+                                        <p class="font-medium text-slate-600">Tidak ada usulan obat yang cocok dengan filter saat ini.</p>
+                                        <p class="text-xs text-slate-400 mt-1">Coba ubah kata kunci atau hapus beberapa filter pencarian.</p>
+                                    </div>
                                 </td>
                             </tr>
                         @endforelse
@@ -402,28 +393,6 @@
             @endif
         </div>
         @endif
-
-        <!-- Modal Ubah Nama Penelaah -->
-        <div x-show="showReviewerModal"
-             x-transition.opacity
-             class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs"
-             style="display: none;">
-            <div @click.outside="showReviewerModal = false" class="bg-white rounded-2xl max-w-sm w-full p-6 shadow-2xl border border-slate-200 space-y-4">
-                <h3 class="text-base font-bold text-slate-900">Ubah Nama Penelaah</h3>
-                <form method="POST" action="{{ route('auth.reviewer-name.update') }}" class="space-y-4">
-                    @csrf
-                    <div>
-                        <label class="block text-xs font-semibold text-slate-700 mb-1">Nama Penelaah / Apoteker</label>
-                        <input type="text" name="reviewer_name" value="{{ $reviewerName }}" required maxlength="120"
-                               class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs text-slate-900 focus:border-emerald-600 focus:outline-hidden">
-                    </div>
-                    <div class="flex justify-end gap-2">
-                        <button type="button" @click="showReviewerModal = false" class="px-3.5 py-2 rounded-xl bg-slate-100 text-slate-700 text-xs font-semibold cursor-pointer">Batal</button>
-                        <button type="submit" class="px-4 py-2 rounded-xl bg-emerald-700 text-white text-xs font-semibold cursor-pointer">Simpan</button>
-                    </div>
-                </form>
-            </div>
-        </div>
 
         <!-- Modal Telaah & Harga Principle -->
         <div x-show="showReviewModal"
@@ -630,7 +599,6 @@
     <script>
         function recapPage() {
             return {
-                showReviewerModal: false,
                 showPrincipleExportModal: false,
 
                 showReviewModal: false,

@@ -57,7 +57,7 @@ it('renders v2.0.0 review status badges, prices, duplicate doctor badges, and ac
 
     $response = $this->get(route('proposals.index'));
     $response->assertOk()
-        ->assertSee('Penelaah: apt. Siti Rahma, S.Farm')
+        ->assertDontSee('Penelaah:')
         ->assertSee('Daftar Obat Keseluruhan')
         ->assertSee('Sudah Tersedia di SIMRS')
         ->assertSee('Belum Tersedia di SIMRS')

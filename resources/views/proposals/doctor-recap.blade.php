@@ -88,26 +88,31 @@
 
         <!-- Doctor Items Table (Zero Price Columns) -->
         <div class="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
-            <div class="overflow-x-auto">
-                <table class="w-full text-left text-xs text-slate-700">
-                    <thead class="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold text-slate-600 uppercase tracking-wider">
-                        <tr>
-                            <th scope="col" class="py-3 px-4 w-12 text-center">No</th>
-                            <th scope="col" class="py-3 px-4 whitespace-nowrap">Tanggal</th>
-                            <th scope="col" class="py-3 px-4 whitespace-nowrap">Periode</th>
-                            <th scope="col" class="py-3 px-4 min-w-[200px]">Nama Obat</th>
-                            <th scope="col" class="py-3 px-4 min-w-[160px]">Bahan Aktif</th>
-                            <th scope="col" class="py-3 px-4 min-w-[140px]">Principle</th>
-                            <th scope="col" class="py-3 px-4 min-w-[200px]">Alasan Klinis</th>
-                            <th scope="col" class="py-3 px-4 whitespace-nowrap">Status Telaah</th>
-                            <th scope="col" class="py-3 px-4 min-w-[200px]">Catatan Farmasi</th>
-                            @if ($canEdit)
-                                <th scope="col" class="py-3 px-4 text-right whitespace-nowrap">Aksi</th>
-                            @endif
-                        </tr>
-                    </thead>
-                    <tbody class="divide-y divide-slate-100">
-                        @forelse ($items as $index => $item)
+            @if ($items->isEmpty())
+                <div class="py-12 px-4 text-center text-slate-400">
+                    <p class="font-medium text-slate-600">Belum ada usulan obat yang tercatat.</p>
+                </div>
+            @else
+                <div class="overflow-x-auto">
+                    <table class="w-full text-left text-xs text-slate-700">
+                        <thead class="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold text-slate-600 uppercase tracking-wider">
+                            <tr>
+                                <th scope="col" class="py-3 px-4 w-12 text-center">No</th>
+                                <th scope="col" class="py-3 px-4 whitespace-nowrap">Tanggal</th>
+                                <th scope="col" class="py-3 px-4 whitespace-nowrap">Periode</th>
+                                <th scope="col" class="py-3 px-4 min-w-[200px]">Nama Obat</th>
+                                <th scope="col" class="py-3 px-4 min-w-[160px]">Bahan Aktif</th>
+                                <th scope="col" class="py-3 px-4 min-w-[140px]">Principle</th>
+                                <th scope="col" class="py-3 px-4 min-w-[200px]">Alasan Klinis</th>
+                                <th scope="col" class="py-3 px-4 whitespace-nowrap">Status Telaah</th>
+                                <th scope="col" class="py-3 px-4 min-w-[200px]">Catatan Farmasi</th>
+                                @if ($canEdit)
+                                    <th scope="col" class="py-3 px-4 text-right whitespace-nowrap">Aksi</th>
+                                @endif
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-slate-100">
+                            @foreach ($items as $index => $item)
                             @php
                                 $status = $item->review_status ?? \App\Models\ProposalItem::STATUS_PENDING;
                                 $isPending = $status === \App\Models\ProposalItem::STATUS_PENDING;
@@ -192,16 +197,11 @@
                                     </td>
                                 @endif
                             </tr>
-                        @empty
-                            <tr>
-                                <td colspan="{{ $canEdit ? 10 : 9 }}" class="py-12 px-4 text-center text-slate-400">
-                                    <p class="font-medium text-slate-600">Belum ada usulan obat yang tercatat.</p>
-                                </td>
-                            </tr>
-                        @endforelse
-                    </tbody>
-                </table>
-            </div>
+                            @endforeach
+                        </tbody>
+                    </table>
+                </div>
+            @endif
 
             @if ($items->hasPages())
                 <div class="p-4 border-t border-slate-100">

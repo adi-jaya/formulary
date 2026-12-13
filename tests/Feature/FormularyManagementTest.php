@@ -250,3 +250,41 @@ it('handles manual sik2 sync from management page on success and failure', funct
         ->assertRedirect(route('management.index', ['year' => 2026]))
         ->assertSessionHas('error');
 });
+
+it('renders toggle without save button and updates period via ajax json without page refresh', function (): void {
+    $doctor = Doctor::factory()->create();
+    $passcode = DoctorPasscode::factory()->create([
+        'doctor_id' => $doctor->id,
+        'period_year' => 2026,
+        'open_month' => 10,
+    ]);
+
+    $this->actingAsAdmin('apt. Siti Rahma')
+        ->get(route('management.index', ['year' => 2026]))
+        ->assertOk()
+        ->assertSee('role="switch"', false)
+        ->assertDontSee('Simpan Pengaturan');
+
+    $this->actingAsAdmin('apt. Siti Rahma')
+        ->putJson(route('management.period.update'), [
+            'period_year' => 2026,
+            'open_month' => 12,
+            'is_open' => 1,
+        ])
+        ->assertOk()
+        ->assertJsonPath('period.period_year', 2026)
+        ->assertJsonPath('period.open_month', 12)
+        ->assertJsonPath('period.is_open', true)
+        ->assertJsonPath('period.updated_by', 'apt. Siti Rahma')
+        ->assertJsonStructure([
+            'message',
+            'period' => ['period_year', 'open_month', 'is_open', 'updated_by'],
+            'live_status' => ['type', 'label'],
+        ]);
+
+    $period = FormularyPeriod::where('period_year', 2026)->first();
+    expect($period)->not->toBeNull()
+        ->and($period->open_month)->toBe(12)
+        ->and($period->is_open)->toBeTrue()
+        ->and($passcode->fresh()->open_month)->toBe(12);
+});

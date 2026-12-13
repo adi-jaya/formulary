@@ -15,6 +15,7 @@ use App\Services\PasscodeService;
 use App\Services\Sik2SyncService;
 use App\Support\TextNormalizer;
 use Carbon\Carbon;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -153,14 +154,14 @@ class FormularyManagementController extends Controller
     public function updatePeriod(
         UpdateFormularyPeriodRequest $request,
         FormularySessionService $session
-    ): RedirectResponse {
+    ): RedirectResponse|JsonResponse {
         $validated = $request->validated();
         $periodYear = (int) $validated['period_year'];
         $openMonth = (int) $validated['open_month'];
         $isOpen = (bool) $validated['is_open'];
 
-        DB::transaction(function () use ($periodYear, $openMonth, $isOpen, $session, $request): void {
-            FormularyPeriod::query()->updateOrCreate(
+        $period = DB::transaction(function () use ($periodYear, $openMonth, $isOpen, $session, $request): FormularyPeriod {
+            $updatedPeriod = FormularyPeriod::query()->updateOrCreate(
                 ['period_year' => $periodYear],
                 [
                     'open_month' => $openMonth,
@@ -172,14 +173,30 @@ class FormularyManagementController extends Controller
             DoctorPasscode::query()
                 ->where('period_year', $periodYear)
                 ->update(['open_month' => $openMonth]);
+
+            return $updatedPeriod;
         });
 
         $monthName = self::INDONESIAN_MONTHS[$openMonth] ?? (string) $openMonth;
         $stateText = $isOpen ? 'Dibuka' : 'Ditutup';
+        $message = "Pengaturan periode {$monthName} {$periodYear} ({$stateText}) berhasil disimpan.";
+
+        if ($request->expectsJson()) {
+            return response()->json([
+                'message' => $message,
+                'period' => [
+                    'period_year' => (int) $period->period_year,
+                    'open_month' => (int) $period->open_month,
+                    'is_open' => (bool) $period->is_open,
+                    'updated_by' => $period->updated_by ?? '-',
+                ],
+                'live_status' => $this->resolveLiveStatus($period, Carbon::now('Asia/Jakarta')),
+            ]);
+        }
 
         return redirect()
             ->route('management.index', ['year' => $periodYear])
-            ->with('status', "Pengaturan periode {$monthName} {$periodYear} ({$stateText}) berhasil disimpan.");
+            ->with('status', $message);
     }
 
     public function generateAllPasscodes(Request $request, PasscodeService $passcodeService): RedirectResponse
