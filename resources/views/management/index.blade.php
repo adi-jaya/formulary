@@ -11,7 +11,8 @@
             'csrfToken' => csrf_token(),
         ];
     @endphp
-    <script id="management-wa-messages" type="application/json">@json($waMessagesMap)</script>
+    <script id="management-wa-messages" type="application/json">@json((object) $waMessagesMap)</script>
+    <script id="management-wa-status" type="application/json">@json((object) $waStatusMap)</script>
     <script id="management-period-data" type="application/json">@json($periodData)</script>
 
     <div x-data="managementPage()" class="space-y-6">
@@ -231,6 +232,8 @@
                             <option value="all" @selected($filters['status'] === 'all')>Semua Status</option>
                             <option value="has_passcode" @selected($filters['status'] === 'has_passcode')>Sudah Punya Passcode</option>
                             <option value="no_passcode" @selected($filters['status'] === 'no_passcode')>Belum Punya Passcode</option>
+                            <option value="wa_not_sent" @selected($filters['status'] === 'wa_not_sent')>Belum Dikirim WA</option>
+                            <option value="wa_sent" @selected($filters['status'] === 'wa_sent')>Sudah Dikirim WA</option>
                             <option value="submitted" @selected($filters['status'] === 'submitted')>Sudah Mengisi Usulan</option>
                         </select>
                     </div>
@@ -294,9 +297,23 @@
                                             <button
                                                 type="button"
                                                 @click="copyWaMessage({{ $doc->id }})"
-                                                class="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition cursor-pointer"
+                                                :title="waTooltipFor({{ $doc->id }}, 'Salin pesan undangan WhatsApp')"
+                                                :class="isWaMethodActive({{ $doc->id }}, 'copy_wa')
+                                                    ? 'bg-emerald-50 border border-emerald-300 text-emerald-800 hover:bg-emerald-100'
+                                                    : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border border-transparent'"
+                                                class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer"
                                             >
-                                                Copy WA
+                                                <svg
+                                                    x-show="isWaMethodActive({{ $doc->id }}, 'copy_wa')"
+                                                    x-cloak
+                                                    class="w-3.5 h-3.5 text-emerald-700 shrink-0"
+                                                    viewBox="0 0 20 20"
+                                                    fill="currentColor"
+                                                    aria-hidden="true"
+                                                >
+                                                    <path fill-rule="evenodd" d="M16.704 4.153a.75.75 0 0 1 .143 1.052l-8 10.5a.75.75 0 0 1-1.127.075l-4.5-4.5a.75.75 0 0 1 1.06-1.06l3.894 3.893 7.48-9.817a.75.75 0 0 1 1.05-.143Z" clip-rule="evenodd" />
+                                                </svg>
+                                                <span>Copy WA</span>
                                             </button>
 
                                             @if ($row['wa_url'] !== null)
@@ -304,9 +321,24 @@
                                                     href="{{ $row['wa_url'] }}"
                                                     target="_blank"
                                                     rel="noopener noreferrer"
-                                                    class="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition"
+                                                    @click="markWaSent({{ $doc->id }}, 'wa_me', true)"
+                                                    :title="waTooltipFor({{ $doc->id }}, 'Buka WhatsApp (wa.me)')"
+                                                    :class="isWaMethodActive({{ $doc->id }}, 'wa_me')
+                                                        ? 'bg-emerald-700 hover:bg-emerald-800 text-white ring-2 ring-emerald-300'
+                                                        : 'bg-emerald-600 hover:bg-emerald-700 text-white'"
+                                                    class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition"
                                                 >
-                                                    wa.me
+                                                    <svg
+                                                        x-show="isWaMethodActive({{ $doc->id }}, 'wa_me')"
+                                                        x-cloak
+                                                        class="w-3.5 h-3.5 text-emerald-100 shrink-0"
+                                                        viewBox="0 0 20 20"
+                                                        fill="currentColor"
+                                                        aria-hidden="true"
+                                                    >
+                                                        <path fill-rule="evenodd" d="M16.704 4.153a.75.75 0 0 1 .143 1.052l-8 10.5a.75.75 0 0 1-1.127.075l-4.5-4.5a.75.75 0 0 1 1.06-1.06l3.894 3.893 7.48-9.817a.75.75 0 0 1 1.05-.143Z" clip-rule="evenodd" />
+                                                    </svg>
+                                                    <span>wa.me</span>
                                                 </a>
                                             @else
                                                 <button
@@ -318,6 +350,42 @@
                                                     wa.me
                                                 </button>
                                             @endif
+
+                                            <button
+                                                type="button"
+                                                @click="toggleWaManual({{ $doc->id }})"
+                                                :disabled="isUpdatingWa({{ $doc->id }})"
+                                                :title="waManualToggleTooltip({{ $doc->id }})"
+                                                :aria-label="waManualToggleTooltip({{ $doc->id }})"
+                                                :class="isWaSent({{ $doc->id }})
+                                                    ? 'bg-emerald-50 text-emerald-700 border-emerald-300 hover:bg-rose-50 hover:text-rose-700 hover:border-rose-300'
+                                                    : 'bg-white text-slate-400 border-slate-200 hover:bg-emerald-50 hover:text-emerald-700 hover:border-emerald-300'"
+                                                class="inline-flex items-center justify-center p-1.5 rounded-lg border transition cursor-pointer disabled:opacity-50 disabled:cursor-wait"
+                                            >
+                                                <svg
+                                                    x-show="isWaSent({{ $doc->id }})"
+                                                    x-cloak
+                                                    class="w-4 h-4"
+                                                    viewBox="0 0 20 20"
+                                                    fill="currentColor"
+                                                    aria-hidden="true"
+                                                >
+                                                    <path fill-rule="evenodd" d="M10 18a8 8 0 1 0 0-16 8 8 0 0 0 0 16Zm3.857-9.809a.75.75 0 0 0-1.214-.882l-3.483 4.79-1.88-1.88a.75.75 0 1 0-1.06 1.061l2.5 2.5a.75.75 0 0 0 1.137-.089l4-5.5Z" clip-rule="evenodd" />
+                                                </svg>
+                                                <svg
+                                                    x-show="!isWaSent({{ $doc->id }})"
+                                                    x-cloak
+                                                    class="w-4 h-4"
+                                                    viewBox="0 0 20 20"
+                                                    fill="none"
+                                                    stroke="currentColor"
+                                                    stroke-width="1.5"
+                                                    aria-hidden="true"
+                                                >
+                                                    <circle cx="10" cy="10" r="7.25" />
+                                                    <path stroke-linecap="round" stroke-linejoin="round" d="m7.25 10.25 1.85 1.85 3.65-4.1" />
+                                                </svg>
+                                            </button>
                                         @endif
 
                                         <form
@@ -353,10 +421,14 @@
     <script>
         function managementPage() {
             const waMessages = JSON.parse(document.getElementById('management-wa-messages')?.textContent || '{}');
+            const waStatuses = JSON.parse(document.getElementById('management-wa-status')?.textContent || '{}');
             const initial = JSON.parse(document.getElementById('management-period-data')?.textContent || '{}');
 
             return {
                 waMessages,
+                waStatuses,
+                waUpdatingIds: {},
+                waRequestSeq: {},
                 periodYear: initial.periodYear,
                 openMonth: Number(initial.openMonth),
                 isOpen: Boolean(initial.isOpen),
@@ -453,6 +525,7 @@
                     try {
                         await navigator.clipboard.writeText(msg);
                         this.showToast('Pesan WhatsApp berhasil disalin');
+                        await this.markWaSent(doctorId, 'copy_wa', false, true);
                     } catch (e) {
                         const ta = document.createElement('textarea');
                         ta.value = msg;
@@ -460,9 +533,115 @@
                         ta.style.opacity = '0';
                         document.body.appendChild(ta);
                         ta.select();
-                        document.execCommand('copy');
+                        const copied = document.execCommand('copy');
                         document.body.removeChild(ta);
+                        if (!copied) {
+                            this.showToast('Gagal menyalin pesan WhatsApp.', 'error');
+                            return;
+                        }
                         this.showToast('Pesan WhatsApp berhasil disalin');
+                        await this.markWaSent(doctorId, 'copy_wa', false, true);
+                    }
+                },
+
+                waStatusFor(doctorId) {
+                    return this.waStatuses[String(doctorId)] || null;
+                },
+
+                isWaSent(doctorId) {
+                    return Boolean(this.waStatusFor(doctorId)?.sent);
+                },
+
+                isWaMethodActive(doctorId, method) {
+                    const status = this.waStatusFor(doctorId);
+                    return Boolean(status?.sent && status?.method === method);
+                },
+
+                isUpdatingWa(doctorId) {
+                    return Boolean(this.waUpdatingIds[String(doctorId)]);
+                },
+
+                waTooltipFor(doctorId, fallbackLabel) {
+                    const status = this.waStatusFor(doctorId);
+                    if (status?.sent && status?.method_label && status?.sent_at_label) {
+                        return `Terkirim via ${status.method_label} (${status.sent_at_label})`;
+                    }
+                    return fallbackLabel;
+                },
+
+                waManualToggleTooltip(doctorId) {
+                    const status = this.waStatusFor(doctorId);
+                    if (status?.sent && status?.method_label && status?.sent_at_label) {
+                        return `Terkirim via ${status.method_label} (${status.sent_at_label}) — Klik untuk reset ke Belum Dikirim`;
+                    }
+                    return 'Tandai sudah dikirim secara manual';
+                },
+
+                async markWaSent(doctorId, method, keepalive = false, silentToast = false) {
+                    await this.updateWaStatus(doctorId, 'mark', method, keepalive, silentToast);
+                },
+
+                async toggleWaManual(doctorId) {
+                    if (this.isUpdatingWa(doctorId)) return;
+                    if (this.isWaSent(doctorId)) {
+                        await this.updateWaStatus(doctorId, 'reset');
+                    } else {
+                        await this.updateWaStatus(doctorId, 'mark', 'manual');
+                    }
+                },
+
+                async updateWaStatus(doctorId, action, method = null, keepalive = false, silentToast = false) {
+                    const key = String(doctorId);
+                    const status = this.waStatusFor(doctorId);
+                    if (!status?.update_url) return;
+
+                    const seq = (this.waRequestSeq[key] || 0) + 1;
+                    this.waRequestSeq[key] = seq;
+                    this.waUpdatingIds = { ...this.waUpdatingIds, [key]: true };
+                    try {
+                        const csrf = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || this.csrfToken;
+                        const response = await fetch(status.update_url, {
+                            method: 'PATCH',
+                            keepalive,
+                            headers: {
+                                'Content-Type': 'application/json',
+                                'Accept': 'application/json',
+                                'X-CSRF-TOKEN': csrf,
+                            },
+                            body: JSON.stringify({
+                                period_year: this.periodYear,
+                                action,
+                                method,
+                            }),
+                        });
+
+                        const data = await response.json().catch(() => ({}));
+                        if (this.waRequestSeq[key] !== seq) {
+                            return;
+                        }
+
+                        if (!response.ok) {
+                            this.showToast(data.message || 'Gagal memperbarui status pengiriman WA.', 'error');
+                            return;
+                        }
+
+                        if (data.wa_status) {
+                            this.waStatuses = { ...this.waStatuses, [key]: data.wa_status };
+                        }
+
+                        if (!silentToast && data.message) {
+                            this.showToast(data.message, 'success');
+                        }
+                    } catch (e) {
+                        if (this.waRequestSeq[key] === seq) {
+                            this.showToast('Terjadi kesalahan jaringan saat memperbarui status WA.', 'error');
+                        }
+                    } finally {
+                        if (this.waRequestSeq[key] === seq) {
+                            const nextUpdating = { ...this.waUpdatingIds };
+                            delete nextUpdating[key];
+                            this.waUpdatingIds = nextUpdating;
+                        }
                     }
                 },
 

@@ -31,6 +31,8 @@ class DoctorPasscodeFactory extends Factory
             'passcode_hash' => hash_hmac('sha256', $code, (string) config('app.key')),
             'generated_at' => now(),
             'last_used_at' => null,
+            'wa_sent_at' => null,
+            'wa_sent_method' => null,
         ];
     }
 }

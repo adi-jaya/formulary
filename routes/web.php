@@ -26,6 +26,7 @@ Route::middleware(['formulary.auth', 'formulary.admin'])->prefix('management')->
     Route::put('/period', [FormularyManagementController::class, 'updatePeriod'])->name('period.update');
     Route::post('/passcodes/generate-all', [FormularyManagementController::class, 'generateAllPasscodes'])->name('passcodes.generate-all');
     Route::post('/passcodes/{doctor}/regenerate', [FormularyManagementController::class, 'regeneratePasscode'])->name('passcodes.regenerate');
+    Route::patch('/passcodes/{doctor}/wa-status', [FormularyManagementController::class, 'updateWaStatus'])->name('passcodes.wa-status');
     Route::post('/sync-sik2', [FormularyManagementController::class, 'syncSik2'])->name('sync-sik2');
 });
 

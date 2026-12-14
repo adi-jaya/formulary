@@ -11,6 +11,7 @@ use App\Models\Proposal;
 use App\Support\PhoneNormalizer;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Crypt;
+use InvalidArgumentException;
 use RuntimeException;
 
 class PasscodeService
@@ -128,8 +129,63 @@ class PasscodeService
                 'passcode_encrypted' => Crypt::encryptString($code),
                 'passcode_hash' => $this->hashPasscode($code),
                 'generated_at' => now(),
+                'wa_sent_at' => null,
+                'wa_sent_method' => null,
             ]
         );
+    }
+
+    public function markWaSent(DoctorPasscode $passcode, string $method): DoctorPasscode
+    {
+        if (! in_array($method, DoctorPasscode::WA_METHODS, true)) {
+            throw new InvalidArgumentException("Metode pengiriman WA tidak valid: {$method}");
+        }
+
+        $passcode->forceFill([
+            'wa_sent_at' => now(),
+            'wa_sent_method' => $method,
+        ])->save();
+
+        return $passcode;
+    }
+
+    public function resetWaSent(DoctorPasscode $passcode): DoctorPasscode
+    {
+        $passcode->forceFill([
+            'wa_sent_at' => null,
+            'wa_sent_method' => null,
+        ])->save();
+
+        return $passcode;
+    }
+
+    /**
+     * @return array{
+     *     sent: bool,
+     *     method: ?string,
+     *     method_label: ?string,
+     *     sent_at: ?string,
+     *     sent_at_label: ?string,
+     *     update_url: string
+     * }
+     */
+    public function formatWaStatus(DoctorPasscode $passcode, string $updateUrl): array
+    {
+        $sentAt = $passcode->wa_sent_at?->copy()->timezone('Asia/Jakarta');
+
+        return [
+            'sent' => $sentAt !== null,
+            'method' => $passcode->wa_sent_method,
+            'method_label' => match ($passcode->wa_sent_method) {
+                DoctorPasscode::WA_METHOD_COPY => 'Copy WA',
+                DoctorPasscode::WA_METHOD_WA_ME => 'wa.me',
+                DoctorPasscode::WA_METHOD_MANUAL => 'Manual',
+                default => null,
+            },
+            'sent_at' => $sentAt?->toIso8601String(),
+            'sent_at_label' => $sentAt !== null ? $sentAt->format('d/m/Y H:i').' WIB' : null,
+            'update_url' => $updateUrl,
+        ];
     }
 
     public function decryptCode(DoctorPasscode $passcode): string

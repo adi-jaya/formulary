@@ -19,6 +19,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 use Throwable;
 
@@ -71,7 +72,7 @@ class FormularyManagementController extends Controller
 
         $search = TextNormalizer::collapseWhitespace((string) $request->query('search', ''));
         $statusFilter = (string) $request->query('status', 'all');
-        if (! in_array($statusFilter, ['all', 'has_passcode', 'no_passcode', 'submitted'], true)) {
+        if (! in_array($statusFilter, ['all', 'has_passcode', 'no_passcode', 'wa_not_sent', 'wa_sent', 'submitted'], true)) {
             $statusFilter = 'all';
         }
 
@@ -95,6 +96,14 @@ class FormularyManagementController extends Controller
             $doctorQuery->whereHas('passcodes', fn ($q) => $q->where('period_year', $selectedYear));
         } elseif ($statusFilter === 'no_passcode') {
             $doctorQuery->whereDoesntHave('passcodes', fn ($q) => $q->where('period_year', $selectedYear));
+        } elseif ($statusFilter === 'wa_not_sent') {
+            $doctorQuery->whereHas('passcodes', fn ($q) => $q
+                ->where('period_year', $selectedYear)
+                ->whereNull('wa_sent_at'));
+        } elseif ($statusFilter === 'wa_sent') {
+            $doctorQuery->whereHas('passcodes', fn ($q) => $q
+                ->where('period_year', $selectedYear)
+                ->whereNotNull('wa_sent_at'));
         } elseif ($statusFilter === 'submitted') {
             $doctorQuery->whereHas('proposals', fn ($q) => $q->where('period_year', $selectedYear));
         }
@@ -103,8 +112,10 @@ class FormularyManagementController extends Controller
 
         /** @var array<int, string> $waMessagesMap */
         $waMessagesMap = [];
+        /** @var array<int, array<string, mixed>> $waStatusMap */
+        $waStatusMap = [];
 
-        $doctorRows = $doctors->map(function (Doctor $doctor) use ($passcodeService, $period, &$waMessagesMap): array {
+        $doctorRows = $doctors->map(function (Doctor $doctor) use ($passcodeService, $period, &$waMessagesMap, &$waStatusMap): array {
             $passcode = $doctor->passcodes->first();
             $proposal = $doctor->proposals->first();
             $plainCode = $passcode !== null ? $passcodeService->decryptCode($passcode) : null;
@@ -113,6 +124,13 @@ class FormularyManagementController extends Controller
 
             if ($waMessage !== null) {
                 $waMessagesMap[(int) $doctor->id] = $waMessage;
+            }
+
+            if ($passcode !== null) {
+                $waStatusMap[(int) $doctor->id] = $passcodeService->formatWaStatus(
+                    $passcode,
+                    route('management.passcodes.wa-status', $doctor)
+                );
             }
 
             return [
@@ -144,6 +162,7 @@ class FormularyManagementController extends Controller
             'syncStats' => $syncStats,
             'doctorRows' => $doctorRows,
             'waMessagesMap' => $waMessagesMap,
+            'waStatusMap' => $waStatusMap,
             'filters' => [
                 'search' => $search,
                 'status' => $statusFilter,
@@ -250,6 +269,46 @@ class FormularyManagementController extends Controller
         return redirect()
             ->route('management.index', ['year' => $periodYear])
             ->with('status', "Passcode baru untuk {$doctor->name} berhasil dibuat.");
+    }
+
+    public function updateWaStatus(
+        Request $request,
+        Doctor $doctor,
+        PasscodeService $passcodeService
+    ): JsonResponse {
+        $validated = $request->validate([
+            'period_year' => ['required', 'integer', 'min:2024', 'max:2100'],
+            'action' => ['required', Rule::in(['mark', 'reset'])],
+            'method' => ['nullable', 'required_if:action,mark', Rule::in(DoctorPasscode::WA_METHODS)],
+        ]);
+
+        $periodYear = (int) $validated['period_year'];
+        $passcode = DoctorPasscode::query()
+            ->where('doctor_id', $doctor->id)
+            ->where('period_year', $periodYear)
+            ->first();
+
+        if ($passcode === null) {
+            return response()->json([
+                'message' => 'Passcode dokter untuk periode ini belum dibuat.',
+            ], 404);
+        }
+
+        if ($validated['action'] === 'mark') {
+            $passcode = $passcodeService->markWaSent($passcode, (string) $validated['method']);
+            $message = 'Status undangan WA ditandai sudah dikirim.';
+        } else {
+            $passcode = $passcodeService->resetWaSent($passcode);
+            $message = 'Status undangan WA direset menjadi belum dikirim.';
+        }
+
+        return response()->json([
+            'message' => $message,
+            'wa_status' => $passcodeService->formatWaStatus(
+                $passcode,
+                route('management.passcodes.wa-status', $doctor)
+            ),
+        ]);
     }
 
     public function syncSik2(Request $request, Sik2SyncService $syncService): RedirectResponse

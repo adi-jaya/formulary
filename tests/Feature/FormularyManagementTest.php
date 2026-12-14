@@ -288,3 +288,165 @@ it('renders toggle without save button and updates period via ajax json without 
         ->and($period->is_open)->toBeTrue()
         ->and($passcode->fresh()->open_month)->toBe(12);
 });
+
+it('forbids guests and doctors from updating wa sent status', function (): void {
+    $doctor = Doctor::factory()->create();
+
+    $this->patch(route('management.passcodes.wa-status', $doctor), [
+        'period_year' => 2026,
+        'action' => 'mark',
+        'method' => 'copy_wa',
+    ])->assertRedirect(route('auth.gate'));
+
+    $this->actingAsDoctor($doctor)
+        ->patchJson(route('management.passcodes.wa-status', $doctor), [
+            'period_year' => 2026,
+            'action' => 'mark',
+            'method' => 'copy_wa',
+        ])
+        ->assertForbidden();
+});
+
+it('marks and resets wa sent status for copy_wa, wa_me, and manual methods and resets on regenerate', function (): void {
+    FormularyPeriod::factory()->create([
+        'period_year' => 2026,
+        'open_month' => 11,
+        'is_open' => true,
+    ]);
+
+    $doctor = Doctor::factory()->create(['is_active' => true]);
+    $doctorWithoutPasscode = Doctor::factory()->create(['is_active' => true]);
+
+    $passcode = DoctorPasscode::factory()->create([
+        'doctor_id' => $doctor->id,
+        'period_year' => 2026,
+        'open_month' => 11,
+    ]);
+
+    $this->actingAsAdmin()
+        ->patchJson(route('management.passcodes.wa-status', $doctorWithoutPasscode), [
+            'period_year' => 2026,
+            'action' => 'mark',
+            'method' => 'copy_wa',
+        ])
+        ->assertNotFound();
+
+    Carbon::setTestNow(Carbon::create(2026, 12, 14, 15, 45, 0, 'Asia/Jakarta'));
+
+    $this->actingAsAdmin()
+        ->patchJson(route('management.passcodes.wa-status', $doctor), [
+            'period_year' => 2026,
+            'action' => 'mark',
+            'method' => 'copy_wa',
+        ])
+        ->assertOk()
+        ->assertJsonPath('wa_status.sent', true)
+        ->assertJsonPath('wa_status.method', DoctorPasscode::WA_METHOD_COPY)
+        ->assertJsonPath('wa_status.method_label', 'Copy WA')
+        ->assertJsonPath('wa_status.sent_at_label', '14/12/2026 15:45 WIB');
+
+    Carbon::setTestNow();
+
+    $this->actingAsAdmin()
+        ->patchJson(route('management.passcodes.wa-status', $doctor), [
+            'period_year' => 2026,
+            'action' => 'mark',
+        ])
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors(['method']);
+
+    $this->actingAsAdmin()
+        ->patchJson(route('management.passcodes.wa-status', $doctor), [
+            'period_year' => 2026,
+            'action' => 'invalid_action',
+        ])
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors(['action']);
+
+    expect($passcode->fresh()->wa_sent_at)->not->toBeNull()
+        ->and($passcode->fresh()->wa_sent_method)->toBe(DoctorPasscode::WA_METHOD_COPY);
+
+    $this->actingAsAdmin()
+        ->patchJson(route('management.passcodes.wa-status', $doctor), [
+            'period_year' => 2026,
+            'action' => 'mark',
+            'method' => 'wa_me',
+        ])
+        ->assertOk()
+        ->assertJsonPath('wa_status.sent', true)
+        ->assertJsonPath('wa_status.method', DoctorPasscode::WA_METHOD_WA_ME)
+        ->assertJsonPath('wa_status.method_label', 'wa.me');
+
+    $this->actingAsAdmin()
+        ->patchJson(route('management.passcodes.wa-status', $doctor), [
+            'period_year' => 2026,
+            'action' => 'reset',
+        ])
+        ->assertOk()
+        ->assertJsonPath('wa_status.sent', false)
+        ->assertJsonPath('wa_status.method', null)
+        ->assertJsonPath('wa_status.sent_at', null);
+
+    expect($passcode->fresh()->wa_sent_at)->toBeNull()
+        ->and($passcode->fresh()->wa_sent_method)->toBeNull();
+
+    $this->actingAsAdmin()
+        ->patchJson(route('management.passcodes.wa-status', $doctor), [
+            'period_year' => 2026,
+            'action' => 'mark',
+            'method' => 'manual',
+        ])
+        ->assertOk()
+        ->assertJsonPath('wa_status.sent', true)
+        ->assertJsonPath('wa_status.method', DoctorPasscode::WA_METHOD_MANUAL)
+        ->assertJsonPath('wa_status.method_label', 'Manual');
+
+    $this->actingAsAdmin()
+        ->post(route('management.passcodes.regenerate', $doctor), ['period_year' => 2026])
+        ->assertRedirect(route('management.index', ['year' => 2026]));
+
+    expect($passcode->fresh()->wa_sent_at)->toBeNull()
+        ->and($passcode->fresh()->wa_sent_method)->toBeNull();
+});
+
+it('filters doctors by wa_not_sent and wa_sent status', function (): void {
+    FormularyPeriod::factory()->create([
+        'period_year' => 2026,
+        'open_month' => 11,
+        'is_open' => true,
+    ]);
+
+    $docSent = Doctor::factory()->create(['name' => 'dr. Sudah WA', 'is_active' => true]);
+    $docNotSent = Doctor::factory()->create(['name' => 'dr. Belum WA', 'is_active' => true]);
+    $docNoPasscode = Doctor::factory()->create(['name' => 'dr. Tanpa Passcode', 'is_active' => true]);
+
+    DoctorPasscode::factory()->create([
+        'doctor_id' => $docSent->id,
+        'period_year' => 2026,
+        'open_month' => 11,
+        'wa_sent_at' => now(),
+        'wa_sent_method' => DoctorPasscode::WA_METHOD_COPY,
+    ]);
+
+    DoctorPasscode::factory()->create([
+        'doctor_id' => $docNotSent->id,
+        'period_year' => 2026,
+        'open_month' => 11,
+        'wa_sent_at' => null,
+        'wa_sent_method' => null,
+    ]);
+
+    $this->actingAsAdmin()
+        ->get(route('management.index', ['year' => 2026, 'status' => 'wa_not_sent']))
+        ->assertOk()
+        ->assertSee('dr. Belum WA')
+        ->assertDontSee('dr. Sudah WA')
+        ->assertDontSee('dr. Tanpa Passcode');
+
+    $this->actingAsAdmin()
+        ->get(route('management.index', ['year' => 2026, 'status' => 'wa_sent']))
+        ->assertOk()
+        ->assertSee('dr. Sudah WA')
+        ->assertDontSee('dr. Belum WA')
+        ->assertDontSee('dr. Tanpa Passcode');
+});
