@@ -23,3 +23,9 @@
 Homestead.json
 Homestead.yaml
 Thumbs.db
+# File bawaan server aaPanel
+/.htaccess
+/404.html
+/502.html
+/index.html
+/public/.user.ini
