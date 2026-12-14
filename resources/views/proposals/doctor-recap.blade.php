@@ -107,7 +107,7 @@
                                 <th scope="col" class="py-3 px-4 whitespace-nowrap">Status Telaah</th>
                                 <th scope="col" class="py-3 px-4 min-w-[200px]">Catatan Farmasi</th>
                                 @if ($canEdit)
-                                    <th scope="col" class="py-3 px-4 text-right whitespace-nowrap">Aksi</th>
+                                    <th scope="col" class="sticky right-0 z-20 bg-slate-50 py-3 px-4 text-right whitespace-nowrap shadow-[-1px_0_0_0_#e2e8f0,-6px_0_12px_-4px_rgba(15,23,42,0.06)]">Aksi</th>
                                 @endif
                             </tr>
                         </thead>
@@ -117,7 +117,7 @@
                                 $status = $item->review_status ?? \App\Models\ProposalItem::STATUS_PENDING;
                                 $isPending = $status === \App\Models\ProposalItem::STATUS_PENDING;
                             @endphp
-                            <tr class="hover:bg-slate-50/70 transition-colors">
+                            <tr class="group hover:bg-slate-50/70 transition-colors">
                                 <td class="py-3 px-4 text-center text-slate-400 font-medium">
                                     {{ $items->firstItem() + $index }}
                                 </td>
@@ -170,7 +170,7 @@
                                     {{ $item->review_notes ?: '-' }}
                                 </td>
                                 @if ($canEdit)
-                                    <td class="py-3 px-4 text-right whitespace-nowrap">
+                                    <td class="sticky right-0 z-10 bg-white group-hover:bg-slate-50 transition-colors py-3 px-4 text-right whitespace-nowrap shadow-[-1px_0_0_0_#e2e8f0,-6px_0_12px_-4px_rgba(15,23,42,0.06)]">
                                         @if ($isPending && (int) $item->period_year === (int) $sessionPeriodYear)
                                             <div class="inline-flex items-center gap-1.5">
                                                 <button type="button"

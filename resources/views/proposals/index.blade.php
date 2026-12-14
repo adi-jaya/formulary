@@ -230,7 +230,7 @@
                             <th scope="col" class="py-3 px-3 min-w-[180px]">Alasan Klinis</th>
                             <x-table-sort-header column="status" label="Status" :current-sort-by="$sortBy" :current-sort-dir="$sortDir" />
                             <th scope="col" class="py-3 px-3 min-w-[180px]">Catatan KFT</th>
-                            <th scope="col" class="py-3 px-3 text-right whitespace-nowrap">Aksi</th>
+                            <th scope="col" class="sticky right-0 z-20 bg-slate-50 py-3 px-3 text-right whitespace-nowrap shadow-[-1px_0_0_0_#e2e8f0,-6px_0_12px_-4px_rgba(15,23,42,0.06)]">Aksi</th>
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-slate-100">
@@ -240,7 +240,7 @@
                                 $medKey = mb_strtolower(\App\Support\TextNormalizer::collapseWhitespace($item->medicine_name));
                                 $doctorCount = $duplicateDoctorCounts[$medKey] ?? 1;
                             @endphp
-                            <tr class="hover:bg-slate-50/70 transition-colors">
+                            <tr class="group hover:bg-slate-50/70 transition-colors">
                                 <td class="py-3 px-3 text-center text-slate-400 font-medium">
                                     {{ $items->firstItem() + $index }}
                                 </td>
@@ -334,7 +334,7 @@
                                         </div>
                                     @endif
                                 </td>
-                                <td class="py-3 px-3 text-right whitespace-nowrap">
+                                <td class="sticky right-0 z-10 bg-white group-hover:bg-slate-50 transition-colors py-3 px-3 text-right whitespace-nowrap shadow-[-1px_0_0_0_#e2e8f0,-6px_0_12px_-4px_rgba(15,23,42,0.06)]">
                                     <div class="inline-flex items-center gap-1">
                                         <button type="button"
                                                 @click="openReviewModal(@js([
