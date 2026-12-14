@@ -229,7 +229,7 @@ it('handles manual sik2 sync from management page on success and failure', funct
     $this->actingAsAdmin()
         ->post(route('management.sync-sik2'), ['period_year' => 2026])
         ->assertRedirect(route('management.index', ['year' => 2026]))
-        ->assertSessionHas('status', 'Sinkronisasi SIMRS (sik2) berhasil: 1 dokter, 0 principle, dan 0 obat aktif.');
+        ->assertSessionHas('status', 'Sinkronisasi SIMRS berhasil: 1 dokter, 0 principle, dan 0 obat aktif.');
 
     // Failure path
     config([

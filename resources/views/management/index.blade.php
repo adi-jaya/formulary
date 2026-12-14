@@ -146,7 +146,7 @@
         <!-- Card 2: Status & Sinkronisasi SIMRS (sik2) -->
         <section class="bg-white rounded-2xl shadow-xs border border-slate-200 p-5 sm:p-6 flex flex-col justify-between space-y-5">
             <div>
-                <h2 class="text-base font-bold text-slate-900">Sinkronisasi Data SIMRS (sik2)</h2>
+                <h2 class="text-base font-bold text-slate-900">Sinkronisasi Data SIMRS</h2>
                 <p class="text-xs text-slate-500 mt-0.5">
                     Cache lokal dokter aktif, obat non-alkes, dan principle dari database SIMRS Khanza (read-only).
                 </p>
@@ -182,7 +182,7 @@
                         type="submit"
                         class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-900 text-white text-sm font-semibold shadow-xs transition cursor-pointer"
                     >
-                        Sync Data SIMRS (sik2)
+                        Sync Data SIMRS
                     </button>
                 </form>
             </div>

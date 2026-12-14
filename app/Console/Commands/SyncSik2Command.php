@@ -18,7 +18,7 @@ class SyncSik2Command extends Command
     /**
      * @var string
      */
-    protected $description = 'Menyinkronkan data dokter, principle, dan obat aktif dari SIMRS (sik2) ke SQLite lokal';
+    protected $description = 'Menyinkronkan data dokter, principle, dan obat aktif dari SIMRS';
 
     public function handle(Sik2SyncService $syncService): int
     {
@@ -30,7 +30,7 @@ class SyncSik2Command extends Command
             return self::FAILURE;
         }
 
-        $this->info('Menyinkronkan data dari SIMRS (sik2)...');
+        $this->info('Menyinkronkan data dari SIMRS...');
 
         try {
             if ($only === 'doctors') {

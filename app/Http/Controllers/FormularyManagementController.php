@@ -27,7 +27,7 @@ class FormularyManagementController extends Controller
     /**
      * @var array<int, string>
      */
-    private const array INDONESIAN_MONTHS = [
+    private const INDONESIAN_MONTHS = [
         1 => 'Januari',
         2 => 'Februari',
         3 => 'Maret',
@@ -263,7 +263,7 @@ class FormularyManagementController extends Controller
             return redirect()
                 ->route('management.index', $redirectParams)
                 ->with('status', sprintf(
-                    'Sinkronisasi SIMRS (sik2) berhasil: %d dokter, %d principle, dan %d obat aktif.',
+                    'Sinkronisasi SIMRS berhasil: %d dokter, %d principle, dan %d obat aktif.',
                     $result['doctors'],
                     $result['principals'],
                     $result['medicines']
