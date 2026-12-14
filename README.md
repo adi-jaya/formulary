@@ -54,13 +54,13 @@ Aplikasi web mandiri (*standalone*) berbasis **Laravel 12**, **Blade**, **Alpine
 
 | Lapisan | Teknologi | Keterangan |
 | :--- | :--- | :--- |
-| **Backend** | PHP `^8.3`, Laravel `^12.0` | Monolitik fungsional ringan, routing modern `bootstrap/app.php` |
+| **Backend** | PHP `^8.2`, Laravel `^12.0` | Monolitik fungsional ringan, routing modern `bootstrap/app.php` |
 | **Database Utama** | SQLite 3 (`WAL` Mode) | `busy_timeout = 5000`, `synchronous = NORMAL`, `foreign_keys = true`, hot-backup `VACUUM INTO` |
 | **Database Master** | MySQL `sik2` (Read-Only) | Sinkronisasi dokter, principle, & obat aktif SIMRS (`formulary:sync-sik2`) |
 | **Frontend** | Blade + Alpine.js `^3.17` | Dibundel lokal via Vite (tanpa CDN eksternal), arsitektur modular komponen |
 | **Styling** | Tailwind CSS `^4.0` | Terintegrasi via `@tailwindcss/vite` dengan palet hijau zamrud RS (`#065F46`) |
 | **Spreadsheet** | `openspout/openspout` `^4.32` + `ZipArchive` | Streaming XLSX hemat memori & pengemasan arsip ZIP multi-principle |
-| **Testing** | Pest PHP `^3.7` | **85 Feature & Unit Tests (652 assertions, 100% pass)** |
+| **Testing** | Pest PHP `^3.7` | **86 Feature & Unit Tests (673 assertions, 100% pass)** |
 | **Code Style** | Laravel Pint `^1.24` | Strict types `declare(strict_types=1);` pada seluruh berkas PHP |
 
 Dokumentasi arsitektur dan teknis mendalam tersedia di [docs/DOKUMENTASI_SISTEM.md](docs/DOKUMENTASI_SISTEM.md).
@@ -70,7 +70,7 @@ Dokumentasi arsitektur dan teknis mendalam tersedia di [docs/DOKUMENTASI_SISTEM.
 ## Panduan Cepat Memulai (*Quick Start*)
 
 ### 1. Kebutuhan Sistem
-- PHP `>= 8.3` (ekstensi: `pdo_sqlite`, `pdo_mysql`, `mbstring`, `zip`, `xml`, `openssl`, `tokenizer`)
+- PHP `>= 8.2` (ekstensi: `pdo_sqlite`, `pdo_mysql`, `mbstring`, `zip`, `xml`, `openssl`, `tokenizer`)
 - Composer `>= 2.7`
 - Node.js `>= 20.0` & NPM
 - SQLite 3 & akses jaringan read-only ke database MySQL `sik2`
@@ -135,13 +135,6 @@ Akses di browser:
 - Rekapitulasi & Telaah KFT: `http://localhost:8000/recap`
 - Manajemen Periode & Passcode (Admin): `http://localhost:8000/management`
 
-### 5. Membagikan Akses Publik via Cloudflare Tunnel
-Untuk pengujian mobile oleh para DPJP:
-- **Windows (Herd)**: Jalankan `.\tunnel.bat`
-- **macOS (Terminal)**: Jalankan `./tunnel.sh`
-
-Panduan lengkap konfigurasi tunnel tersedia di [docs/PANDUAN_TUNNEL.md](docs/PANDUAN_TUNNEL.md).
-
 ---
 
 ## Perintah Artisan yang Tersedia
@@ -158,7 +151,7 @@ php artisan formulary:backup
 php artisan formulary:normalize-principals --dry-run
 php artisan formulary:normalize-principals
 
-# 4. Menjalankan seluruh pengujian otomatis (85 tests, 652 assertions)
+# 4. Menjalankan seluruh pengujian otomatis (86 tests, 673 assertions)
 ./vendor/bin/pest
 
 # 5. Memeriksa kepatuhan formatting kode PHP
@@ -227,7 +220,6 @@ FormulariumRS/
 │   └── seeders/                                  # DatabaseSeeder (sinkronisasi via formulary:sync-sik2)
 ├── docs/
 │   ├── DOKUMENTASI_SISTEM.md                     # Dokumentasi teknis & arsitektur komprehensif
-│   ├── PANDUAN_TUNNEL.md                         # Panduan konfigurasi Cloudflare Tunnel
 │   └── superpowers/                              # Arsip spesifikasi arsitektur & rencana kerja
 ├── resources/
 │   ├── css/app.css                               # Styling Tailwind CSS v4 palet hijau zamrud RS
