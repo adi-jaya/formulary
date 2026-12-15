@@ -25,24 +25,6 @@ use Throwable;
 
 class FormularyManagementController extends Controller
 {
-    /**
-     * @var array<int, string>
-     */
-    private const INDONESIAN_MONTHS = [
-        1 => 'Januari',
-        2 => 'Februari',
-        3 => 'Maret',
-        4 => 'April',
-        5 => 'Mei',
-        6 => 'Juni',
-        7 => 'Juli',
-        8 => 'Agustus',
-        9 => 'September',
-        10 => 'Oktober',
-        11 => 'November',
-        12 => 'Desember',
-    ];
-
     public function index(Request $request, PasscodeService $passcodeService): View
     {
         $now = Carbon::now('Asia/Jakarta');
@@ -52,10 +34,13 @@ class FormularyManagementController extends Controller
             ? (int) $yearParam
             : ((int) (FormularyPeriod::query()->orderByDesc('period_year')->value('period_year') ?? $now->year));
 
+        $defaults = FormularyPeriod::defaultDatesForYear($selectedYear, $now);
         $period = FormularyPeriod::query()->firstOrCreate(
             ['period_year' => $selectedYear],
             [
-                'open_month' => $now->month,
+                'open_month' => $defaults['open_month'],
+                'open_starts_at' => $defaults['open_starts_at'],
+                'open_ends_at' => $defaults['open_ends_at'],
                 'is_open' => false,
                 'updated_by' => 'Sistem',
             ]
@@ -157,7 +142,8 @@ class FormularyManagementController extends Controller
             'period' => $period,
             'selectedYear' => $selectedYear,
             'availableYears' => $availableYears,
-            'months' => self::INDONESIAN_MONTHS,
+            'openStartsAt' => $period->effectiveStartDate()->toDateString(),
+            'openEndsAt' => $period->effectiveEndDate()->toDateString(),
             'liveStatus' => $liveStatus,
             'syncStats' => $syncStats,
             'doctorRows' => $doctorRows,
@@ -176,14 +162,18 @@ class FormularyManagementController extends Controller
     ): RedirectResponse|JsonResponse {
         $validated = $request->validated();
         $periodYear = (int) $validated['period_year'];
-        $openMonth = (int) $validated['open_month'];
+        $openStartsAt = (string) $validated['open_starts_at'];
+        $openEndsAt = (string) $validated['open_ends_at'];
+        $openMonth = (int) Carbon::createFromFormat('Y-m-d', $openStartsAt, 'Asia/Jakarta')->month;
         $isOpen = (bool) $validated['is_open'];
 
-        $period = DB::transaction(function () use ($periodYear, $openMonth, $isOpen, $session, $request): FormularyPeriod {
+        $period = DB::transaction(function () use ($periodYear, $openMonth, $openStartsAt, $openEndsAt, $isOpen, $session, $request): FormularyPeriod {
             $updatedPeriod = FormularyPeriod::query()->updateOrCreate(
                 ['period_year' => $periodYear],
                 [
                     'open_month' => $openMonth,
+                    'open_starts_at' => $openStartsAt,
+                    'open_ends_at' => $openEndsAt,
                     'is_open' => $isOpen,
                     'updated_by' => $session->reviewerName($request),
                 ]
@@ -196,9 +186,9 @@ class FormularyManagementController extends Controller
             return $updatedPeriod;
         });
 
-        $monthName = self::INDONESIAN_MONTHS[$openMonth] ?? (string) $openMonth;
+        $dateRange = $period->formatDateRange(shortMonth: true);
         $stateText = $isOpen ? 'Dibuka' : 'Ditutup';
-        $message = "Pengaturan periode {$monthName} {$periodYear} ({$stateText}) berhasil disimpan.";
+        $message = "Jadwal pembukaan Formularium {$periodYear} ({$dateRange} — {$stateText}) berhasil disimpan.";
 
         if ($request->expectsJson()) {
             return response()->json([
@@ -206,6 +196,8 @@ class FormularyManagementController extends Controller
                 'period' => [
                     'period_year' => (int) $period->period_year,
                     'open_month' => (int) $period->open_month,
+                    'open_starts_at' => $period->effectiveStartDate()->toDateString(),
+                    'open_ends_at' => $period->effectiveEndDate()->toDateString(),
                     'is_open' => (bool) $period->is_open,
                     'updated_by' => $period->updated_by ?? '-',
                 ],
@@ -226,11 +218,14 @@ class FormularyManagementController extends Controller
 
         $periodYear = (int) $validated['period_year'];
         $now = Carbon::now('Asia/Jakarta');
+        $defaults = FormularyPeriod::defaultDatesForYear($periodYear, $now);
 
         $period = FormularyPeriod::query()->firstOrCreate(
             ['period_year' => $periodYear],
             [
-                'open_month' => $now->month,
+                'open_month' => $defaults['open_month'],
+                'open_starts_at' => $defaults['open_starts_at'],
+                'open_ends_at' => $defaults['open_ends_at'],
                 'is_open' => false,
                 'updated_by' => 'Sistem',
             ]
@@ -254,11 +249,14 @@ class FormularyManagementController extends Controller
 
         $periodYear = (int) $validated['period_year'];
         $now = Carbon::now('Asia/Jakarta');
+        $defaults = FormularyPeriod::defaultDatesForYear($periodYear, $now);
 
         $period = FormularyPeriod::query()->firstOrCreate(
             ['period_year' => $periodYear],
             [
-                'open_month' => $now->month,
+                'open_month' => $defaults['open_month'],
+                'open_starts_at' => $defaults['open_starts_at'],
+                'open_ends_at' => $defaults['open_ends_at'],
                 'is_open' => false,
                 'updated_by' => 'Sistem',
             ]
@@ -339,35 +337,40 @@ class FormularyManagementController extends Controller
      */
     private function resolveLiveStatus(FormularyPeriod $period, Carbon $now): array
     {
-        $monthName = self::INDONESIAN_MONTHS[(int) $period->open_month] ?? (string) $period->open_month;
+        $today = $now->copy()->timezone('Asia/Jakarta');
+        $dateRange = $period->formatDateRange(shortMonth: true);
 
-        if ($now->year === (int) $period->period_year && $now->month === (int) $period->open_month && $period->is_open) {
+        if ($today->year > (int) $period->period_year) {
+            return [
+                'type' => 'ended',
+                'label' => "Formularium {$period->period_year} telah berakhir (Passcode tidak lagi berlaku)",
+            ];
+        }
+
+        if ($period->isWithinOpenWindow($today) && $period->is_open) {
             return [
                 'type' => 'active',
-                'label' => 'AKTIF — Dokter dapat mengisi formulir sekarang',
+                'label' => "AKTIF — Dokter dapat mengisi formulir ({$dateRange})",
             ];
         }
 
-        if (
-            $now->year < (int) $period->period_year
-            || ($now->year === (int) $period->period_year && $now->month < (int) $period->open_month)
-        ) {
+        if ($period->isBeforeOpenWindow($today)) {
             return [
                 'type' => 'scheduled',
-                'label' => "Terjadwal untuk {$monthName} {$period->period_year} — Saat ini belum dibuka bagi dokter",
+                'label' => "Terjadwal {$dateRange} — Saat ini belum dibuka bagi dokter",
             ];
         }
 
-        if ($now->year === (int) $period->period_year && $now->month === (int) $period->open_month && ! $period->is_open) {
+        if ($period->isWithinOpenWindow($today) && ! $period->is_open) {
             return [
                 'type' => 'closed',
-                'label' => "Ditutup Manual — Formulir {$monthName} {$period->period_year} sedang tidak dibuka",
+                'label' => "Ditutup Manual — Jadwal {$dateRange} sedang tidak dibuka",
             ];
         }
 
         return [
             'type' => 'ended',
-            'label' => "Periode {$monthName} {$period->period_year} telah berlalu (Dokter pengusul hanya mode baca)",
+            'label' => "Jadwal pengisian {$dateRange} telah berakhir (Dokter pengusul hanya mode baca)",
         ];
     }
 

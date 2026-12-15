@@ -16,24 +16,6 @@ use RuntimeException;
 
 class PasscodeService
 {
-    /**
-     * @var array<int, string>
-     */
-    private const array INDONESIAN_MONTHS = [
-        1 => 'Januari',
-        2 => 'Februari',
-        3 => 'Maret',
-        4 => 'April',
-        5 => 'Mei',
-        6 => 'Juni',
-        7 => 'Juli',
-        8 => 'Agustus',
-        9 => 'September',
-        10 => 'Oktober',
-        11 => 'November',
-        12 => 'Desember',
-    ];
-
     public function hashPasscode(string $code): string
     {
         return hash_hmac('sha256', $code, (string) config('app.key'));
@@ -230,7 +212,6 @@ class PasscodeService
         $currentTime = ($now ?? Carbon::now('Asia/Jakarta'))->copy()->timezone('Asia/Jakarta');
         $period = FormularyPeriod::query()->where('period_year', $passcode->period_year)->first();
 
-        $openMonth = $period !== null ? (int) $period->open_month : (int) $passcode->open_month;
         $isOpen = $period !== null ? (bool) $period->is_open : false;
         $hasSubmitted = Proposal::query()
             ->where('doctor_id', $passcode->doctor_id)
@@ -251,10 +232,20 @@ class PasscodeService
             );
         }
 
-        if ($currentTime->year < $periodYear || ($currentTime->year === $periodYear && $currentTime->month < $openMonth)) {
+        $effectivePeriod = $period ?? new FormularyPeriod([
+            'period_year' => $periodYear,
+            'open_month' => (int) $passcode->open_month,
+        ]);
+
+        $startDate = $effectivePeriod->effectiveStartDate();
+        $endDate = $effectivePeriod->effectiveEndDate();
+        $dateRange = $effectivePeriod->formatDateRange();
+        $today = $currentTime->copy()->startOfDay();
+
+        if ($today->lt($startDate)) {
             return $this->result(
                 'not_open',
-                'Formulir Usulan Obat belum dibuka.',
+                "Formulir Usulan Obat Formularium {$periodYear} belum dibuka. Pengisian dibuka pada {$dateRange}.",
                 $doctor,
                 $passcode,
                 $periodYear,
@@ -262,7 +253,7 @@ class PasscodeService
             );
         }
 
-        if ($currentTime->year === $periodYear && $currentTime->month === $openMonth) {
+        if ($today->betweenIncluded($startDate, $endDate)) {
             if ($isOpen) {
                 return $this->result(
                     'doctor_full',
@@ -287,7 +278,7 @@ class PasscodeService
 
             return $this->result(
                 'not_open',
-                'Formulir Usulan Obat belum dibuka.',
+                'Formulir Usulan Obat sedang ditutup sementara.',
                 $doctor,
                 $passcode,
                 $periodYear,
@@ -318,7 +309,7 @@ class PasscodeService
 
     public function buildWhatsappMessage(Doctor $doctor, DoctorPasscode $passcode, FormularyPeriod $period): string
     {
-        $monthName = self::INDONESIAN_MONTHS[(int) $period->open_month] ?? (string) $period->open_month;
+        $dateRange = $period->formatDateRange();
         $appUrl = rtrim((string) config('app.url'), '/');
         $code = $this->decryptCode($passcode);
 
@@ -326,7 +317,7 @@ class PasscodeService
             "Assalamu'alaikum wr. wb.",
             "Yth. {$doctor->name},",
             '',
-            "Dengan hormat, kami menginformasikan pembukaan pengisian Formulir Usulan Obat Formularium RS Aisyiyah Siti Fatimah Tulangan Periode {$monthName} {$period->period_year}.",
+            "Dengan hormat, kami menginformasikan pembukaan pengisian Formulir Usulan Obat Formularium Tahun {$period->period_year} RS Aisyiyah Siti Fatimah Tulangan pada tanggal {$dateRange}.",
             '',
             'Silakan mengakses tautan berikut:',
             $appUrl,

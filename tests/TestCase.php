@@ -38,6 +38,8 @@ abstract class TestCase extends BaseTestCase
                 ['period_year' => $resolvedYear],
                 [
                     'open_month' => (int) $now->month,
+                    'open_starts_at' => $now->copy()->startOfMonth()->toDateString(),
+                    'open_ends_at' => $now->copy()->endOfMonth()->toDateString(),
                     'is_open' => true,
                     'updated_by' => 'Test',
                 ]

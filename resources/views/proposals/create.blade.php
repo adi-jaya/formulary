@@ -84,7 +84,7 @@
                     </div>
                     <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-semibold w-fit">
                         <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
-                        Periode {{ $periodYear }}
+                        Formularium {{ $periodYear }}
                     </span>
                 </div>
 

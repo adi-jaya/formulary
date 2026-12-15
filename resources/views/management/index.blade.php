@@ -2,7 +2,8 @@
     @php
         $periodData = [
             'periodYear' => $selectedYear,
-            'openMonth' => (int) $period->open_month,
+            'openStartsAt' => $openStartsAt,
+            'openEndsAt' => $openEndsAt,
             'isOpen' => (bool) $period->is_open,
             'updatedBy' => $period->updated_by ?? '-',
             'liveStatusType' => $liveStatus['type'],
@@ -55,7 +56,7 @@
                 <div>
                     <h2 class="text-base font-bold text-slate-900">Jadwal Pembukaan Formulir</h2>
                     <p class="text-xs text-slate-500 mt-0.5">
-                        Atur tahun, bulan pembukaan, dan saklar akses formulir dokter. Perubahan bulan dan status tersimpan otomatis.
+                        Atur tahun formularium, rentang tanggal pembukaan, dan saklar akses formulir dokter.
                     </p>
                 </div>
 
@@ -67,42 +68,73 @@
             </div>
 
             <div class="space-y-4">
-                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <div>
-                        <label for="period_year" class="block text-xs font-semibold text-slate-700 mb-1">Tahun Periode</label>
-                        <select
-                            id="period_year"
-                            name="period_year"
-                            onchange="window.location.href = '{{ route('management.index') }}?year=' + this.value"
-                            class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 focus:border-emerald-600 focus:ring-2 focus:ring-emerald-500/20 outline-none"
-                        >
-                            @foreach ($availableYears as $yearOption)
-                                <option value="{{ $yearOption }}" @selected($selectedYear === $yearOption)>{{ $yearOption }}</option>
-                            @endforeach
-                        </select>
+                <div>
+                    <label for="period_year" class="block text-xs font-semibold text-slate-700 mb-1">Tahun Formularium</label>
+                    <select
+                        id="period_year"
+                        name="period_year"
+                        onchange="window.location.href = '{{ route('management.index') }}?year=' + this.value"
+                        class="w-full sm:w-56 rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 focus:border-emerald-600 focus:ring-2 focus:ring-emerald-500/20 outline-none"
+                    >
+                        @foreach ($availableYears as $yearOption)
+                            <option value="{{ $yearOption }}" @selected($selectedYear === $yearOption)>{{ $yearOption }}</option>
+                        @endforeach
+                    </select>
+                </div>
+
+                <form method="POST" action="{{ route('management.period.update') }}" class="space-y-3">
+                    @csrf
+                    @method('PUT')
+                    <input type="hidden" name="period_year" value="{{ $selectedYear }}">
+                    <input type="hidden" name="is_open" :value="isOpen ? '1' : '0'">
+
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <div>
+                            <label for="open_starts_at" class="block text-xs font-semibold text-slate-700 mb-1">Tanggal Mulai Pembukaan</label>
+                            <input
+                                id="open_starts_at"
+                                type="date"
+                                name="open_starts_at"
+                                x-model="openStartsAt"
+                                min="{{ ($selectedYear - 1) . '-01-01' }}"
+                                max="{{ $selectedYear . '-12-31' }}"
+                                required
+                                class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 focus:border-emerald-600 focus:ring-2 focus:ring-emerald-500/20 outline-none"
+                            >
+                        </div>
+
+                        <div>
+                            <label for="open_ends_at" class="block text-xs font-semibold text-slate-700 mb-1">Tanggal Selesai Pembukaan</label>
+                            <input
+                                id="open_ends_at"
+                                type="date"
+                                name="open_ends_at"
+                                x-model="openEndsAt"
+                                min="{{ ($selectedYear - 1) . '-01-01' }}"
+                                max="{{ $selectedYear . '-12-31' }}"
+                                required
+                                class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 focus:border-emerald-600 focus:ring-2 focus:ring-emerald-500/20 outline-none"
+                            >
+                        </div>
                     </div>
 
-                    <div>
-                        <label for="open_month" class="block text-xs font-semibold text-slate-700 mb-1">Bulan Pembukaan</label>
-                        <select
-                            id="open_month"
-                            name="open_month"
-                            :value="openMonth"
-                            :disabled="isSavingPeriod"
-                            @change="onMonthChange($event.target.value)"
-                            class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 focus:border-emerald-600 focus:ring-2 focus:ring-emerald-500/20 outline-none disabled:opacity-60"
+                    <div class="flex flex-wrap items-center justify-between gap-3">
+                        <p x-show="hasUnsavedDates()" x-cloak class="text-xs font-medium text-amber-700">
+                            Ada perubahan tanggal yang belum disimpan. Klik Simpan Jadwal untuk memperbarui template WA.
+                        </p>
+                        <button
+                            type="submit"
+                            class="ml-auto px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-semibold shadow-xs transition cursor-pointer"
                         >
-                            @foreach ($months as $monthNum => $monthLabel)
-                                <option value="{{ $monthNum }}" @selected((int) $period->open_month === $monthNum)>{{ $monthLabel }}</option>
-                            @endforeach
-                        </select>
+                            Simpan Jadwal
+                        </button>
                     </div>
-                </div>
+                </form>
 
                 <div class="flex items-center justify-between gap-4 rounded-xl bg-slate-50 border border-slate-200 px-4 py-3">
                     <div>
                         <p class="text-sm font-semibold text-slate-800">Status Formulir Dibuka</p>
-                        <p class="text-xs text-slate-500">Aktifkan agar dokter dapat login &amp; mengisi usulan pada bulan target.</p>
+                        <p class="text-xs text-slate-500">Aktifkan agar dokter dapat login &amp; mengisi usulan pada rentang tanggal pembukaan.</p>
                     </div>
                     <div class="flex items-center gap-3 shrink-0">
                         <span
@@ -194,7 +226,7 @@
             <div class="p-5 sm:p-6 border-b border-slate-200 space-y-4">
                 <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
                     <div>
-                        <h2 class="text-base font-bold text-slate-900">Pengelolaan Passcode Dokter ({{ $selectedYear }})</h2>
+                        <h2 class="text-base font-bold text-slate-900">Pengelolaan Passcode Dokter — Formularium {{ $selectedYear }}</h2>
                         <p class="text-xs text-slate-500 mt-0.5">
                             Generate passcode 6 digit unik untuk tiap dokter dan bagikan tautan beserta passcode melalui WhatsApp.
                         </p>
@@ -430,7 +462,10 @@
                 waUpdatingIds: {},
                 waRequestSeq: {},
                 periodYear: initial.periodYear,
-                openMonth: Number(initial.openMonth),
+                openStartsAt: initial.openStartsAt || '',
+                openEndsAt: initial.openEndsAt || '',
+                savedOpenStartsAt: initial.openStartsAt || '',
+                savedOpenEndsAt: initial.openEndsAt || '',
                 isOpen: Boolean(initial.isOpen),
                 updatedBy: initial.updatedBy || '-',
                 liveStatusType: initial.liveStatusType || 'closed',
@@ -455,6 +490,10 @@
                     }
                 },
 
+                hasUnsavedDates() {
+                    return this.openStartsAt !== this.savedOpenStartsAt || this.openEndsAt !== this.savedOpenEndsAt;
+                },
+
                 async togglePeriodOpen() {
                     if (this.isSavingPeriod) return;
                     const previousOpen = this.isOpen;
@@ -462,16 +501,6 @@
                     const saved = await this.savePeriod();
                     if (!saved) {
                         this.isOpen = previousOpen;
-                    }
-                },
-
-                async onMonthChange(newMonth) {
-                    if (this.isSavingPeriod) return;
-                    const previousMonth = this.openMonth;
-                    this.openMonth = Number(newMonth);
-                    const saved = await this.savePeriod();
-                    if (!saved) {
-                        this.openMonth = previousMonth;
                     }
                 },
 
@@ -488,7 +517,8 @@
                             },
                             body: JSON.stringify({
                                 period_year: this.periodYear,
-                                open_month: this.openMonth,
+                                open_starts_at: this.savedOpenStartsAt,
+                                open_ends_at: this.savedOpenEndsAt,
                                 is_open: this.isOpen ? 1 : 0,
                             }),
                         });
@@ -500,7 +530,8 @@
                         }
 
                         if (data.period) {
-                            this.openMonth = Number(data.period.open_month);
+                            this.savedOpenStartsAt = data.period.open_starts_at || this.savedOpenStartsAt;
+                            this.savedOpenEndsAt = data.period.open_ends_at || this.savedOpenEndsAt;
                             this.isOpen = Boolean(data.period.is_open);
                             this.updatedBy = data.period.updated_by || '-';
                         }

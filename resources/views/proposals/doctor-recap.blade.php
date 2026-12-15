@@ -44,7 +44,7 @@
                 <p class="text-xs text-slate-500 mt-1">
                     Menampilkan riwayat usulan obat milik <strong>{{ $doctorName }}</strong>.
                     @if ($canEdit)
-                        Item berstatus <em>Menunggu Telaah</em> masih dapat diubah atau ditambah selama periode {{ $sessionPeriodYear }} dibuka.
+                        Item berstatus <em>Menunggu Telaah</em> masih dapat diubah atau ditambah selama jadwal pengisian Formularium {{ $sessionPeriodYear }} dibuka.
                     @else
                         Periode pengisian sedang ditutup (mode lihat saja).
                     @endif
@@ -64,7 +64,7 @@
                 @elseif ($canEdit && ! $currentPeriodProposal)
                     <a href="{{ route('proposals.create') }}"
                        class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold shadow-xs transition-all">
-                        Isi Formulir Usulan {{ $sessionPeriodYear }}
+                        Isi Formulir Usulan Formularium {{ $sessionPeriodYear }}
                     </a>
                 @endif
             </div>
@@ -72,7 +72,7 @@
 
         <!-- Year Filter Chips Only -->
         <div class="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-4 flex items-center flex-wrap gap-1.5 text-xs">
-            <span class="font-semibold text-slate-500 mr-1.5">Tahun Periode:</span>
+            <span class="font-semibold text-slate-500 mr-1.5">Tahun Formularium:</span>
             <a href="{{ route('proposals.index') }}"
                class="px-3 py-1 rounded-full font-medium transition-colors {{ empty($filters['period_year']) ? 'bg-emerald-700 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200' }}">
                 Semua Tahun

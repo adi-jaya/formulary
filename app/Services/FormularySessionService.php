@@ -108,8 +108,8 @@ class FormularySessionService
 
         $now = Carbon::now('Asia/Jakarta');
 
-        return $now->year === (int) $period->period_year
-            && $now->month === (int) $period->open_month;
+        return $now->year <= (int) $period->period_year
+            && $period->isWithinOpenWindow($now);
     }
 
     public function reviewerName(Request $request): string

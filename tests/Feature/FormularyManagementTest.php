@@ -26,7 +26,8 @@ it('redirects guests to gate and forbids doctors from accessing management route
     $this->actingAsDoctor($doctor)
         ->put(route('management.period.update'), [
             'period_year' => 2026,
-            'open_month' => 11,
+            'open_starts_at' => '2026-11-01',
+            'open_ends_at' => '2026-11-30',
             'is_open' => true,
         ])
         ->assertForbidden();
@@ -44,28 +45,60 @@ it('redirects guests to gate and forbids doctors from accessing management route
         ->assertForbidden();
 });
 
-it('allows admin to view management page and update formulary period with passcode open_month sync', function (): void {
+it('allows admin to view management page and update formulary period date range without regenerating passcodes', function (): void {
     $doctor = Doctor::factory()->create();
     $passcode = DoctorPasscode::factory()->create([
         'doctor_id' => $doctor->id,
-        'period_year' => 2026,
-        'open_month' => 10,
+        'period_year' => 2027,
+        'open_month' => 1,
+        'wa_sent_at' => now(),
+        'wa_sent_method' => DoctorPasscode::WA_METHOD_WA_ME,
     ]);
+    $originalHash = $passcode->passcode_hash;
+    $originalWaSentAt = $passcode->wa_sent_at?->toIso8601String();
 
     $this->actingAsAdmin('apt. Siti Rahma')
         ->put(route('management.period.update'), [
-            'period_year' => 2026,
-            'open_month' => 11,
+            'period_year' => 2027,
+            'open_starts_at' => '2026-12-15',
+            'open_ends_at' => '2026-12-31',
             'is_open' => '1',
         ])
-        ->assertRedirect(route('management.index', ['year' => 2026]));
+        ->assertRedirect(route('management.index', ['year' => 2027]));
 
-    $period = FormularyPeriod::where('period_year', 2026)->first();
+    $period = FormularyPeriod::where('period_year', 2027)->first();
+    $freshPasscode = $passcode->fresh();
     expect($period)->not->toBeNull()
-        ->and($period->open_month)->toBe(11)
+        ->and($period->open_month)->toBe(12)
+        ->and($period->effectiveStartDate()->toDateString())->toBe('2026-12-15')
+        ->and($period->effectiveEndDate()->toDateString())->toBe('2026-12-31')
         ->and($period->is_open)->toBeTrue()
         ->and($period->updated_by)->toBe('apt. Siti Rahma')
-        ->and($passcode->fresh()->open_month)->toBe(11);
+        ->and($freshPasscode->open_month)->toBe(12)
+        ->and($freshPasscode->passcode_hash)->toBe($originalHash)
+        ->and($freshPasscode->wa_sent_at?->toIso8601String())->toBe($originalWaSentAt);
+});
+
+it('validates date range bounds when updating formulary period', function (): void {
+    $this->actingAsAdmin()
+        ->putJson(route('management.period.update'), [
+            'period_year' => 2027,
+            'open_starts_at' => '2026-12-20',
+            'open_ends_at' => '2026-12-15',
+            'is_open' => 1,
+        ])
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors(['open_ends_at']);
+
+    $this->actingAsAdmin()
+        ->putJson(route('management.period.update'), [
+            'period_year' => 2027,
+            'open_starts_at' => '2027-12-01',
+            'open_ends_at' => '2028-01-05',
+            'is_open' => 1,
+        ])
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors(['open_ends_at']);
 });
 
 it('generates passcodes only for active doctors without one in the target period', function (): void {
@@ -251,7 +284,7 @@ it('handles manual sik2 sync from management page on success and failure', funct
         ->assertSessionHas('error');
 });
 
-it('renders toggle without save button and updates period via ajax json without page refresh', function (): void {
+it('renders switch toggle and schedule save button and updates period via ajax json without page refresh', function (): void {
     $doctor = Doctor::factory()->create();
     $passcode = DoctorPasscode::factory()->create([
         'doctor_id' => $doctor->id,
@@ -263,28 +296,34 @@ it('renders toggle without save button and updates period via ajax json without 
         ->get(route('management.index', ['year' => 2026]))
         ->assertOk()
         ->assertSee('role="switch"', false)
+        ->assertSee('Simpan Jadwal')
         ->assertDontSee('Simpan Pengaturan');
 
     $this->actingAsAdmin('apt. Siti Rahma')
         ->putJson(route('management.period.update'), [
             'period_year' => 2026,
-            'open_month' => 12,
+            'open_starts_at' => '2026-12-01',
+            'open_ends_at' => '2026-12-31',
             'is_open' => 1,
         ])
         ->assertOk()
         ->assertJsonPath('period.period_year', 2026)
         ->assertJsonPath('period.open_month', 12)
+        ->assertJsonPath('period.open_starts_at', '2026-12-01')
+        ->assertJsonPath('period.open_ends_at', '2026-12-31')
         ->assertJsonPath('period.is_open', true)
         ->assertJsonPath('period.updated_by', 'apt. Siti Rahma')
         ->assertJsonStructure([
             'message',
-            'period' => ['period_year', 'open_month', 'is_open', 'updated_by'],
+            'period' => ['period_year', 'open_month', 'open_starts_at', 'open_ends_at', 'is_open', 'updated_by'],
             'live_status' => ['type', 'label'],
         ]);
 
     $period = FormularyPeriod::where('period_year', 2026)->first();
     expect($period)->not->toBeNull()
         ->and($period->open_month)->toBe(12)
+        ->and($period->effectiveStartDate()->toDateString())->toBe('2026-12-01')
+        ->and($period->effectiveEndDate()->toDateString())->toBe('2026-12-31')
         ->and($period->is_open)->toBeTrue()
         ->and($passcode->fresh()->open_month)->toBe(12);
 });

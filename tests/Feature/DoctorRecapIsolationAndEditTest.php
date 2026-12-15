@@ -276,6 +276,44 @@ it('revokes doctor edit and submission access immediately when admin closes peri
     $doc->update(['is_active' => false]);
     $this->patchJson(route('proposals.items.update', $item), ['medicine_name' => 'Revisi Nonaktif'])
         ->assertForbidden();
+
+    Carbon::setTestNow();
+});
+
+it('allows doctor to edit 2027 formulary items during december 2026 open window and revokes after end date', function (): void {
+    Carbon::setTestNow(Carbon::create(2026, 12, 20, 10, 0, 0, 'Asia/Jakarta'));
+
+    $doc = Doctor::factory()->create(['is_active' => true]);
+    FormularyPeriod::factory()->create([
+        'period_year' => 2027,
+        'open_month' => 12,
+        'open_starts_at' => '2026-12-15',
+        'open_ends_at' => '2026-12-31',
+        'is_open' => true,
+    ]);
+
+    $proposal = Proposal::create([
+        'doctor_id' => $doc->id,
+        'doctor_name' => $doc->name,
+        'proposal_date' => '2026-12-16',
+        'period_year' => 2027,
+        'period_month' => 12,
+    ]);
+    $item = $proposal->items()->create([
+        'medicine_name' => 'Obat Formularium 2027',
+        'review_status' => ProposalItem::STATUS_PENDING,
+    ]);
+
+    $this->actingAsDoctor($doc, 2027, FormularySessionService::ACCESS_FULL);
+
+    $this->patchJson(route('proposals.items.update', $item), ['medicine_name' => 'Obat Formularium 2027 Revisi'])
+        ->assertOk();
+
+    Carbon::setTestNow(Carbon::create(2027, 1, 1, 8, 0, 0, 'Asia/Jakarta'));
+    $this->postJson(route('proposals.items.store'), ['medicine_name' => 'Obat Terlambat'])
+        ->assertForbidden();
+
+    Carbon::setTestNow();
 });
 
 it('clears stale sik2_medicine_code and SIMRS prices when admin changes medicine_name to a non-SIMRS or different medicine', function (): void {
