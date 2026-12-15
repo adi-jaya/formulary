@@ -489,3 +489,193 @@ it('filters doctors by wa_not_sent and wa_sent status', function (): void {
         ->assertDontSee('dr. Belum WA')
         ->assertDontSee('dr. Tanpa Passcode');
 });
+
+it('summarizes wa delivery and submission counts strictly from active doctors with wa_sent_at', function (): void {
+    FormularyPeriod::factory()->create([
+        'period_year' => 2026,
+        'open_month' => 11,
+        'is_open' => true,
+    ]);
+
+    // 1. Active, WA sent (copy_wa), submitted
+    $docWaSubmitted = Doctor::factory()->create(['name' => 'dr. WA Sudah Isi', 'is_active' => true]);
+    DoctorPasscode::factory()->create([
+        'doctor_id' => $docWaSubmitted->id,
+        'period_year' => 2026,
+        'open_month' => 11,
+        'wa_sent_at' => now(),
+        'wa_sent_method' => DoctorPasscode::WA_METHOD_COPY,
+    ]);
+    Proposal::factory()->create([
+        'doctor_id' => $docWaSubmitted->id,
+        'doctor_name' => $docWaSubmitted->name,
+        'period_year' => 2026,
+        'period_month' => 11,
+    ]);
+
+    // 2. Active, WA sent (wa_me), not submitted
+    $docWaNotSubmitted1 = Doctor::factory()->create(['name' => 'dr. WA Belum Isi Satu', 'is_active' => true]);
+    DoctorPasscode::factory()->create([
+        'doctor_id' => $docWaNotSubmitted1->id,
+        'period_year' => 2026,
+        'open_month' => 11,
+        'wa_sent_at' => now(),
+        'wa_sent_method' => DoctorPasscode::WA_METHOD_WA_ME,
+    ]);
+
+    // 3. Active, WA sent (manual), not submitted
+    $docWaNotSubmitted2 = Doctor::factory()->create(['name' => 'dr. WA Belum Isi Dua', 'is_active' => true]);
+    DoctorPasscode::factory()->create([
+        'doctor_id' => $docWaNotSubmitted2->id,
+        'period_year' => 2026,
+        'open_month' => 11,
+        'wa_sent_at' => now(),
+        'wa_sent_method' => DoctorPasscode::WA_METHOD_MANUAL,
+    ]);
+
+    // 4. Active, passcode generated but WA NOT sent, yet already submitted (must NOT count in WA summary)
+    $docNoWaSubmitted = Doctor::factory()->create(['name' => 'dr. Tanpa WA Sudah Isi', 'is_active' => true]);
+    DoctorPasscode::factory()->create([
+        'doctor_id' => $docNoWaSubmitted->id,
+        'period_year' => 2026,
+        'open_month' => 11,
+        'wa_sent_at' => null,
+        'wa_sent_method' => null,
+    ]);
+    Proposal::factory()->create([
+        'doctor_id' => $docNoWaSubmitted->id,
+        'doctor_name' => $docNoWaSubmitted->name,
+        'period_year' => 2026,
+        'period_month' => 11,
+    ]);
+
+    // 5. Inactive doctor with WA sent & submitted (must NOT count)
+    $docInactive = Doctor::factory()->create(['name' => 'dr. Nonaktif', 'is_active' => false]);
+    DoctorPasscode::factory()->create([
+        'doctor_id' => $docInactive->id,
+        'period_year' => 2026,
+        'open_month' => 11,
+        'wa_sent_at' => now(),
+        'wa_sent_method' => DoctorPasscode::WA_METHOD_COPY,
+    ]);
+
+    // Global summary should reflect 3 WA sent out of 4 active doctors: 1 submitted (33%), 2 not submitted (67%)
+    // Even when table is filtered by search/status!
+    $response = $this->actingAsAdmin()
+        ->get(route('management.index', ['year' => 2026, 'search' => 'Belum Isi Satu', 'status' => 'wa_sent_not_submitted']))
+        ->assertOk();
+
+    $response->assertViewHas('waSummary', [
+        'active_doctors_count' => 4,
+        'wa_sent_count' => 3,
+        'wa_sent_submitted_count' => 1,
+        'wa_sent_not_submitted_count' => 2,
+        'wa_sent_submitted_percent' => 33,
+        'wa_sent_not_submitted_percent' => 67,
+    ]);
+
+    $response->assertSee('Sudah Menerima WA')
+        ->assertSee('Sudah Mengisi Usulan')
+        ->assertSee('Belum Mengisi Usulan')
+        ->assertSee('dr. WA Belum Isi Satu')
+        ->assertDontSee('dr. WA Belum Isi Dua')
+        ->assertDontSee('dr. WA Sudah Isi');
+
+    // Filter wa_sent_not_submitted without search shows both WA-sent doctors who haven't submitted
+    $this->actingAsAdmin()
+        ->get(route('management.index', ['year' => 2026, 'status' => 'wa_sent_not_submitted']))
+        ->assertOk()
+        ->assertSee('dr. WA Belum Isi Satu')
+        ->assertSee('dr. WA Belum Isi Dua')
+        ->assertDontSee('dr. WA Sudah Isi')
+        ->assertDontSee('dr. Tanpa WA Sudah Isi');
+
+    // Zero-state check on another year
+    $this->actingAsAdmin()
+        ->get(route('management.index', ['year' => 2027]))
+        ->assertOk()
+        ->assertViewHas('waSummary', [
+            'active_doctors_count' => 4,
+            'wa_sent_count' => 0,
+            'wa_sent_submitted_count' => 0,
+            'wa_sent_not_submitted_count' => 0,
+            'wa_sent_submitted_percent' => 0,
+            'wa_sent_not_submitted_percent' => 0,
+        ]);
+});
+
+it('returns updated wa_summary in wa-status endpoint when marking and resetting', function (): void {
+    FormularyPeriod::factory()->create([
+        'period_year' => 2026,
+        'open_month' => 11,
+        'is_open' => true,
+    ]);
+
+    $doctor1 = Doctor::factory()->create(['is_active' => true]);
+    $doctor2 = Doctor::factory()->create(['is_active' => true]);
+
+    DoctorPasscode::factory()->create([
+        'doctor_id' => $doctor1->id,
+        'period_year' => 2026,
+        'open_month' => 11,
+    ]);
+    DoctorPasscode::factory()->create([
+        'doctor_id' => $doctor2->id,
+        'period_year' => 2026,
+        'open_month' => 11,
+    ]);
+
+    Proposal::factory()->create([
+        'doctor_id' => $doctor1->id,
+        'doctor_name' => $doctor1->name,
+        'period_year' => 2026,
+        'period_month' => 11,
+    ]);
+
+    $this->actingAsAdmin()
+        ->patchJson(route('management.passcodes.wa-status', $doctor1), [
+            'period_year' => 2026,
+            'action' => 'mark',
+            'method' => 'copy_wa',
+        ])
+        ->assertOk()
+        ->assertJsonPath('wa_summary', [
+            'active_doctors_count' => 2,
+            'wa_sent_count' => 1,
+            'wa_sent_submitted_count' => 1,
+            'wa_sent_not_submitted_count' => 0,
+            'wa_sent_submitted_percent' => 100,
+            'wa_sent_not_submitted_percent' => 0,
+        ]);
+
+    $this->actingAsAdmin()
+        ->patchJson(route('management.passcodes.wa-status', $doctor2), [
+            'period_year' => 2026,
+            'action' => 'mark',
+            'method' => 'manual',
+        ])
+        ->assertOk()
+        ->assertJsonPath('wa_summary', [
+            'active_doctors_count' => 2,
+            'wa_sent_count' => 2,
+            'wa_sent_submitted_count' => 1,
+            'wa_sent_not_submitted_count' => 1,
+            'wa_sent_submitted_percent' => 50,
+            'wa_sent_not_submitted_percent' => 50,
+        ]);
+
+    $this->actingAsAdmin()
+        ->patchJson(route('management.passcodes.wa-status', $doctor1), [
+            'period_year' => 2026,
+            'action' => 'reset',
+        ])
+        ->assertOk()
+        ->assertJsonPath('wa_summary', [
+            'active_doctors_count' => 2,
+            'wa_sent_count' => 1,
+            'wa_sent_submitted_count' => 0,
+            'wa_sent_not_submitted_count' => 1,
+            'wa_sent_submitted_percent' => 0,
+            'wa_sent_not_submitted_percent' => 100,
+        ]);
+});

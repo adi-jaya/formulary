@@ -170,6 +170,53 @@ class PasscodeService
         ];
     }
 
+    /**
+     * Summarize WA invitation delivery and proposal submission progress among active doctors.
+     *
+     * @return array{
+     *     active_doctors_count: int,
+     *     wa_sent_count: int,
+     *     wa_sent_submitted_count: int,
+     *     wa_sent_not_submitted_count: int,
+     *     wa_sent_submitted_percent: int,
+     *     wa_sent_not_submitted_percent: int
+     * }
+     */
+    public function summarizeWaDelivery(int $periodYear): array
+    {
+        $activeDoctorsCount = Doctor::query()
+            ->where('is_active', true)
+            ->count();
+
+        $waSentBaseQuery = Doctor::query()
+            ->where('is_active', true)
+            ->whereHas('passcodes', fn ($q) => $q
+                ->where('period_year', $periodYear)
+                ->whereNotNull('wa_sent_at'));
+
+        $waSentCount = (clone $waSentBaseQuery)->count();
+        $waSentSubmittedCount = (clone $waSentBaseQuery)
+            ->whereHas('proposals', fn ($q) => $q->where('period_year', $periodYear))
+            ->count();
+        $waSentNotSubmittedCount = max(0, $waSentCount - $waSentSubmittedCount);
+
+        $submittedPercent = $waSentCount > 0
+            ? (int) round(($waSentSubmittedCount / $waSentCount) * 100)
+            : 0;
+        $notSubmittedPercent = $waSentCount > 0
+            ? 100 - $submittedPercent
+            : 0;
+
+        return [
+            'active_doctors_count' => $activeDoctorsCount,
+            'wa_sent_count' => $waSentCount,
+            'wa_sent_submitted_count' => $waSentSubmittedCount,
+            'wa_sent_not_submitted_count' => $waSentNotSubmittedCount,
+            'wa_sent_submitted_percent' => $submittedPercent,
+            'wa_sent_not_submitted_percent' => $notSubmittedPercent,
+        ];
+    }
+
     public function decryptCode(DoctorPasscode $passcode): string
     {
         return Crypt::decryptString($passcode->passcode_encrypted);

@@ -14,6 +14,7 @@
     @endphp
     <script id="management-wa-messages" type="application/json">@json((object) $waMessagesMap)</script>
     <script id="management-wa-status" type="application/json">@json((object) $waStatusMap)</script>
+    <script id="management-wa-summary" type="application/json">@json($waSummary)</script>
     <script id="management-period-data" type="application/json">@json($periodData)</script>
 
     <div x-data="managementPage()" class="space-y-6">
@@ -232,16 +233,42 @@
                         </p>
                     </div>
 
-                    <form method="POST" action="{{ route('management.passcodes.generate-all') }}">
+                    <form x-ref="generateAllPasscodesForm" method="POST" action="{{ route('management.passcodes.generate-all') }}">
                         @csrf
                         <input type="hidden" name="period_year" value="{{ $selectedYear }}">
                         <button
-                            type="submit"
+                            type="button"
+                            @click="showGenerateAllModal = true"
                             class="px-4 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-semibold shadow-xs transition cursor-pointer whitespace-nowrap"
                         >
                             Generate Passcode Semua Dokter
                         </button>
                     </form>
+                </div>
+
+                <!-- Ringkasan Pengiriman WA & Status Pengisian -->
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div class="rounded-xl bg-sky-50/70 border border-sky-100 p-3 text-center">
+                        <p class="text-2xl font-bold text-sky-800" x-text="formatNumber(waSummary.wa_sent_count)">{{ number_format($waSummary['wa_sent_count']) }}</p>
+                        <p class="text-xs font-medium text-sky-700 mt-0.5">Sudah Menerima WA</p>
+                        <p class="text-[11px] text-sky-600/80 mt-0.5">
+                            dari <span class="font-semibold" x-text="formatNumber(waSummary.active_doctors_count)">{{ number_format($waSummary['active_doctors_count']) }}</span> dokter aktif
+                        </p>
+                    </div>
+                    <div class="rounded-xl bg-emerald-50/70 border border-emerald-100 p-3 text-center">
+                        <p class="text-2xl font-bold text-emerald-800" x-text="formatNumber(waSummary.wa_sent_submitted_count)">{{ number_format($waSummary['wa_sent_submitted_count']) }}</p>
+                        <p class="text-xs font-medium text-emerald-700 mt-0.5">Sudah Mengisi Usulan</p>
+                        <p class="text-[11px] text-emerald-600/80 mt-0.5">
+                            <span class="font-semibold" x-text="waSummary.wa_sent_submitted_percent + '%'">{{ $waSummary['wa_sent_submitted_percent'] }}%</span> dari penerima WA
+                        </p>
+                    </div>
+                    <div class="rounded-xl bg-amber-50/70 border border-amber-100 p-3 text-center">
+                        <p class="text-2xl font-bold text-amber-800" x-text="formatNumber(waSummary.wa_sent_not_submitted_count)">{{ number_format($waSummary['wa_sent_not_submitted_count']) }}</p>
+                        <p class="text-xs font-medium text-amber-700 mt-0.5">Belum Mengisi Usulan</p>
+                        <p class="text-[11px] text-amber-600/80 mt-0.5">
+                            <span class="font-semibold" x-text="waSummary.wa_sent_not_submitted_percent + '%'">{{ $waSummary['wa_sent_not_submitted_percent'] }}%</span> dari penerima WA
+                        </p>
+                    </div>
                 </div>
 
                 <!-- Search & Filter Bar -->
@@ -266,6 +293,7 @@
                             <option value="no_passcode" @selected($filters['status'] === 'no_passcode')>Belum Punya Passcode</option>
                             <option value="wa_not_sent" @selected($filters['status'] === 'wa_not_sent')>Belum Dikirim WA</option>
                             <option value="wa_sent" @selected($filters['status'] === 'wa_sent')>Sudah Dikirim WA</option>
+                            <option value="wa_sent_not_submitted" @selected($filters['status'] === 'wa_sent_not_submitted')>WA Terkirim — Belum Mengisi</option>
                             <option value="submitted" @selected($filters['status'] === 'submitted')>Sudah Mengisi Usulan</option>
                         </select>
                     </div>
@@ -420,20 +448,13 @@
                                             </button>
                                         @endif
 
-                                        <form
-                                            method="POST"
-                                            action="{{ route('management.passcodes.regenerate', $doc) }}"
-                                            @submit.prevent="if (confirm('Buat ulang passcode untuk ' + @js($doc->name) + '? Passcode lama tidak akan berlaku lagi.')) $el.submit()"
+                                        <button
+                                            type="button"
+                                            @click="openRegenerateModal(@js($doc->name), @js(route('management.passcodes.regenerate', $doc)), {{ $row['plain_code'] !== null ? 'true' : 'false' }})"
+                                            class="px-2.5 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-xs font-semibold transition cursor-pointer"
                                         >
-                                            @csrf
-                                            <input type="hidden" name="period_year" value="{{ $selectedYear }}">
-                                            <button
-                                                type="submit"
-                                                class="px-2.5 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-xs font-semibold transition cursor-pointer"
-                                            >
-                                                {{ $row['plain_code'] !== null ? 'Regenerate' : 'Generate' }}
-                                            </button>
-                                        </form>
+                                            {{ $row['plain_code'] !== null ? 'Regenerate' : 'Generate' }}
+                                        </button>
                                     </div>
                                 </td>
                             </tr>
@@ -448,17 +469,131 @@
                 </table>
             </div>
         </section>
+
+        <!-- Modal Konfirmasi Generate Passcode Semua Dokter -->
+        <div x-show="showGenerateAllModal"
+             x-transition.opacity
+             @keydown.escape.window="if (showGenerateAllModal && !isGeneratingAll) showGenerateAllModal = false"
+             role="dialog"
+             aria-modal="true"
+             aria-labelledby="generate-all-passcodes-title"
+             class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs"
+             style="display: none;">
+            <div @click.outside="if (!isGeneratingAll) showGenerateAllModal = false"
+                 class="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-md w-full p-6 space-y-4">
+                <div class="flex items-start gap-3">
+                    <div class="w-10 h-10 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
+                        <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 7a2 2 0 012 2m4 0a6 6 0 01-7.743 5.743L11 17H9v2H7v2H4a1 1 0 01-1-1v-2.586a1 1 0 01.293-.707l5.964-5.964A6 6 0 1121 9z" />
+                        </svg>
+                    </div>
+                    <div>
+                        <h3 id="generate-all-passcodes-title" class="text-base font-bold text-slate-900">Konfirmasi Generate Passcode</h3>
+                        <p class="text-xs text-slate-500 mt-0.5">Formularium {{ $selectedYear }} &bull; {{ number_format($waSummary['active_doctors_count']) }} Dokter Aktif</p>
+                    </div>
+                </div>
+
+                <div class="rounded-xl bg-emerald-50/70 border border-emerald-200/80 p-4 text-xs text-emerald-950 space-y-2 leading-relaxed">
+                    <p>
+                        Sistem akan membuat passcode 6 digit unik secara otomatis untuk seluruh dokter aktif pada periode <strong>{{ $selectedYear }}</strong> yang <strong>belum memiliki passcode</strong>.
+                    </p>
+                    <p class="text-[11px] text-emerald-800">
+                        Catatan: Dokter yang sudah memiliki passcode pada periode ini tidak akan diubah/ditimpa.
+                    </p>
+                </div>
+
+                <div class="flex items-center justify-end gap-2.5 pt-2">
+                    <button type="button"
+                            @click="showGenerateAllModal = false"
+                            :disabled="isGeneratingAll"
+                            class="px-4 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50">
+                        Batal
+                    </button>
+                    <button type="button"
+                            @click="isGeneratingAll = true; $refs.generateAllPasscodesForm.submit()"
+                            :disabled="isGeneratingAll"
+                            class="px-5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold shadow-xs transition-colors cursor-pointer disabled:opacity-50">
+                        <span x-show="!isGeneratingAll">Ya, Generate Passcode</span>
+                        <span x-show="isGeneratingAll" style="display: none;">Memproses...</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Modal Konfirmasi Regenerate / Generate Passcode Per Dokter -->
+        <div x-show="regenerateModal.open"
+             x-transition.opacity
+             @keydown.escape.window="closeRegenerateModal()"
+             role="dialog"
+             aria-modal="true"
+             aria-labelledby="regenerate-passcode-title"
+             class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs"
+             style="display: none;">
+            <div @click.outside="closeRegenerateModal()"
+                 class="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-md w-full p-6 space-y-4">
+                <form x-ref="regeneratePasscodeForm" method="POST" :action="regenerateModal.actionUrl" class="hidden">
+                    @csrf
+                    <input type="hidden" name="period_year" value="{{ $selectedYear }}">
+                </form>
+
+                <div class="flex items-start gap-3">
+                    <div class="w-10 h-10 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
+                        <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+                        </svg>
+                    </div>
+                    <div>
+                        <h3 id="regenerate-passcode-title"
+                            class="text-base font-bold text-slate-900"
+                            x-text="regenerateModal.hasPasscode ? 'Konfirmasi Regenerate Passcode' : 'Konfirmasi Generate Passcode'"></h3>
+                        <p class="text-xs text-slate-500 mt-0.5">
+                            <span x-text="regenerateModal.doctorName"></span> &bull; Formularium {{ $selectedYear }}
+                        </p>
+                    </div>
+                </div>
+
+                <div class="rounded-xl bg-amber-50/70 border border-amber-200/80 p-4 text-xs text-amber-950 space-y-2 leading-relaxed">
+                    <p x-show="regenerateModal.hasPasscode">
+                        Anda akan membuat ulang passcode 6 digit baru untuk <strong x-text="regenerateModal.doctorName"></strong> pada periode <strong>{{ $selectedYear }}</strong>.
+                    </p>
+                    <p x-show="regenerateModal.hasPasscode" class="text-[11px] text-amber-800">
+                        Catatan: Passcode lama dokter ini tidak akan berlaku lagi setelah passcode baru dibuat.
+                    </p>
+                    <p x-show="!regenerateModal.hasPasscode" style="display: none;">
+                        Sistem akan membuat passcode 6 digit unik untuk <strong x-text="regenerateModal.doctorName"></strong> pada periode <strong>{{ $selectedYear }}</strong>.
+                    </p>
+                </div>
+
+                <div class="flex items-center justify-end gap-2.5 pt-2">
+                    <button type="button"
+                            @click="closeRegenerateModal()"
+                            :disabled="regenerateModal.submitting"
+                            class="px-4 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50">
+                        Batal
+                    </button>
+                    <button type="button"
+                            @click="confirmRegeneratePasscode()"
+                            :disabled="regenerateModal.submitting"
+                            class="px-5 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold shadow-xs transition-colors cursor-pointer disabled:opacity-50">
+                        <span x-show="!regenerateModal.submitting" x-text="regenerateModal.hasPasscode ? 'Ya, Regenerate' : 'Ya, Generate'"></span>
+                        <span x-show="regenerateModal.submitting" style="display: none;">Memproses...</span>
+                    </button>
+                </div>
+            </div>
+        </div>
     </div>
 
     <script>
         function managementPage() {
             const waMessages = JSON.parse(document.getElementById('management-wa-messages')?.textContent || '{}');
             const waStatuses = JSON.parse(document.getElementById('management-wa-status')?.textContent || '{}');
+            const waSummary = JSON.parse(document.getElementById('management-wa-summary')?.textContent || '{}');
             const initial = JSON.parse(document.getElementById('management-period-data')?.textContent || '{}');
 
             return {
                 waMessages,
                 waStatuses,
+                waSummary,
                 waUpdatingIds: {},
                 waRequestSeq: {},
                 periodYear: initial.periodYear,
@@ -473,6 +608,15 @@
                 updateUrl: initial.updateUrl,
                 csrfToken: initial.csrfToken,
                 isSavingPeriod: false,
+                showGenerateAllModal: false,
+                isGeneratingAll: false,
+                regenerateModal: {
+                    open: false,
+                    doctorName: '',
+                    actionUrl: '',
+                    hasPasscode: true,
+                    submitting: false,
+                },
                 toastMessage: '',
                 toastType: 'success',
                 toastTimeout: null,
@@ -659,6 +803,9 @@
                         if (data.wa_status) {
                             this.waStatuses = { ...this.waStatuses, [key]: data.wa_status };
                         }
+                        if (data.wa_summary) {
+                            this.waSummary = data.wa_summary;
+                        }
 
                         if (!silentToast && data.message) {
                             this.showToast(data.message, 'success');
@@ -674,6 +821,31 @@
                             this.waUpdatingIds = nextUpdating;
                         }
                     }
+                },
+
+                formatNumber(value) {
+                    return Number(value || 0).toLocaleString('en-US');
+                },
+
+                openRegenerateModal(doctorName, actionUrl, hasPasscode) {
+                    this.regenerateModal = {
+                        open: true,
+                        doctorName,
+                        actionUrl,
+                        hasPasscode,
+                        submitting: false,
+                    };
+                },
+
+                closeRegenerateModal() {
+                    if (this.regenerateModal.submitting) return;
+                    this.regenerateModal.open = false;
+                },
+
+                confirmRegeneratePasscode() {
+                    if (this.regenerateModal.submitting || !this.regenerateModal.actionUrl) return;
+                    this.regenerateModal.submitting = true;
+                    this.$refs.regeneratePasscodeForm.submit();
                 },
 
                 showToast(message, type = 'success') {

@@ -57,7 +57,7 @@ class FormularyManagementController extends Controller
 
         $search = TextNormalizer::collapseWhitespace((string) $request->query('search', ''));
         $statusFilter = (string) $request->query('status', 'all');
-        if (! in_array($statusFilter, ['all', 'has_passcode', 'no_passcode', 'wa_not_sent', 'wa_sent', 'submitted'], true)) {
+        if (! in_array($statusFilter, ['all', 'has_passcode', 'no_passcode', 'wa_not_sent', 'wa_sent', 'wa_sent_not_submitted', 'submitted'], true)) {
             $statusFilter = 'all';
         }
 
@@ -89,6 +89,12 @@ class FormularyManagementController extends Controller
             $doctorQuery->whereHas('passcodes', fn ($q) => $q
                 ->where('period_year', $selectedYear)
                 ->whereNotNull('wa_sent_at'));
+        } elseif ($statusFilter === 'wa_sent_not_submitted') {
+            $doctorQuery
+                ->whereHas('passcodes', fn ($q) => $q
+                    ->where('period_year', $selectedYear)
+                    ->whereNotNull('wa_sent_at'))
+                ->whereDoesntHave('proposals', fn ($q) => $q->where('period_year', $selectedYear));
         } elseif ($statusFilter === 'submitted') {
             $doctorQuery->whereHas('proposals', fn ($q) => $q->where('period_year', $selectedYear));
         }
@@ -146,6 +152,7 @@ class FormularyManagementController extends Controller
             'openEndsAt' => $period->effectiveEndDate()->toDateString(),
             'liveStatus' => $liveStatus,
             'syncStats' => $syncStats,
+            'waSummary' => $passcodeService->summarizeWaDelivery($selectedYear),
             'doctorRows' => $doctorRows,
             'waMessagesMap' => $waMessagesMap,
             'waStatusMap' => $waStatusMap,
@@ -306,6 +313,7 @@ class FormularyManagementController extends Controller
                 $passcode,
                 route('management.passcodes.wa-status', $doctor)
             ),
+            'wa_summary' => $passcodeService->summarizeWaDelivery($periodYear),
         ]);
     }
 
