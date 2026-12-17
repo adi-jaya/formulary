@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 use App\Http\Controllers\FormularyManagementController;
 use App\Http\Controllers\PasscodeAuthController;
+use App\Http\Controllers\PrincipalOfferAdminController;
+use App\Http\Controllers\PrincipalPortalController;
 use App\Http\Controllers\ProposalController;
 use App\Http\Controllers\ProposalExportController;
 use App\Http\Controllers\ProposalItemController;
@@ -60,3 +62,32 @@ Route::prefix('api/suggestions')->middleware('formulary.auth')->group(function (
     Route::get('/medicines', [SuggestionController::class, 'medicines'])->name('suggestions.medicines');
     Route::get('/principals', [SuggestionController::class, 'principals'])->name('suggestions.principals');
 });
+
+Route::middleware(['formulary.auth', 'formulary.admin'])
+    ->prefix('principle-offers')
+    ->name('principle-offers.')
+    ->group(function (): void {
+        Route::get('/', [PrincipalOfferAdminController::class, 'index'])->name('index');
+        Route::put('/period-settings', [PrincipalOfferAdminController::class, 'updatePeriodSettings'])->name('period-settings.update');
+        Route::post('/invitations/generate-all', [PrincipalOfferAdminController::class, 'generateAllInvitations'])->name('invitations.generate-all');
+        Route::post('/invitations/regenerate', [PrincipalOfferAdminController::class, 'regenerateInvitation'])->name('invitations.regenerate');
+        Route::patch('/invitations/{invitation}/wa-status', [PrincipalOfferAdminController::class, 'updateWaStatus'])->name('invitations.wa-status');
+        Route::patch('/invitations/{invitation}/access', [PrincipalOfferAdminController::class, 'updateAccess'])->name('invitations.access');
+        Route::put('/contacts', [PrincipalOfferAdminController::class, 'saveContact'])->name('contacts.save');
+        Route::get('/invitations/{invitation}', [PrincipalOfferAdminController::class, 'show'])->name('invitations.show');
+        Route::post('/invitations/{invitation}/apply', [PrincipalOfferAdminController::class, 'applyToRecap'])->name('invitations.apply');
+    });
+
+Route::prefix('penawaran')
+    ->name('portal.principle.')
+    ->group(function (): void {
+        Route::get('/{token}', [PrincipalPortalController::class, 'show'])
+            ->middleware('throttle:60,1')
+            ->name('show');
+        Route::post('/{token}/save', [PrincipalPortalController::class, 'save'])
+            ->middleware('throttle:30,1')
+            ->name('save');
+        Route::get('/{token}/export.xlsx', [PrincipalPortalController::class, 'exportXlsx'])
+            ->middleware('throttle:20,1')
+            ->name('export.xlsx');
+    });

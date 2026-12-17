@@ -59,6 +59,12 @@ class FormularyPeriod extends Model
         'open_starts_at',
         'open_ends_at',
         'is_open',
+        'principle_open_starts_at',
+        'principle_open_ends_at',
+        'is_principle_open',
+        'principle_allowed_statuses',
+        'principle_show_base_price',
+        'principle_show_apol_price',
         'updated_by',
     ];
 
@@ -73,6 +79,12 @@ class FormularyPeriod extends Model
             'open_starts_at' => 'date',
             'open_ends_at' => 'date',
             'is_open' => 'boolean',
+            'principle_open_starts_at' => 'date',
+            'principle_open_ends_at' => 'date',
+            'is_principle_open' => 'boolean',
+            'principle_allowed_statuses' => 'array',
+            'principle_show_base_price' => 'boolean',
+            'principle_show_apol_price' => 'boolean',
         ];
     }
 
@@ -160,6 +172,135 @@ class FormularyPeriod extends Model
             'open_starts_at' => $start->toDateString(),
             'open_ends_at' => $end->toDateString(),
             'open_month' => (int) $start->month,
+        ];
+    }
+
+    public function effectivePrincipleStartDate(): ?Carbon
+    {
+        if ($this->principle_open_starts_at === null) {
+            return null;
+        }
+
+        return Carbon::createFromFormat('Y-m-d', $this->principle_open_starts_at->toDateString(), 'Asia/Jakarta')->startOfDay();
+    }
+
+    public function effectivePrincipleEndDate(): ?Carbon
+    {
+        if ($this->principle_open_ends_at === null) {
+            return null;
+        }
+
+        return Carbon::createFromFormat('Y-m-d', $this->principle_open_ends_at->toDateString(), 'Asia/Jakarta')->startOfDay();
+    }
+
+    public function hasPrincipleDateRange(): bool
+    {
+        return $this->principle_open_starts_at !== null && $this->principle_open_ends_at !== null;
+    }
+
+    public function isWithinPrincipleOpenWindow(Carbon $now): bool
+    {
+        if (! $this->hasPrincipleDateRange()) {
+            return false;
+        }
+
+        $today = $now->copy()->timezone('Asia/Jakarta')->startOfDay();
+
+        return $today->betweenIncluded($this->effectivePrincipleStartDate(), $this->effectivePrincipleEndDate());
+    }
+
+    public function isBeforePrincipleOpenWindow(Carbon $now): bool
+    {
+        if (! $this->hasPrincipleDateRange()) {
+            return false;
+        }
+
+        return $now->copy()->timezone('Asia/Jakarta')->startOfDay()->lt($this->effectivePrincipleStartDate());
+    }
+
+    public function isAfterPrincipleOpenWindow(Carbon $now): bool
+    {
+        if (! $this->hasPrincipleDateRange()) {
+            return false;
+        }
+
+        return $now->copy()->timezone('Asia/Jakarta')->startOfDay()->gt($this->effectivePrincipleEndDate());
+    }
+
+    public function formatPrincipleDateRange(bool $shortMonth = false): ?string
+    {
+        if (! $this->hasPrincipleDateRange()) {
+            return null;
+        }
+
+        $start = $this->effectivePrincipleStartDate();
+        $end = $this->effectivePrincipleEndDate();
+
+        if ($start === null || $end === null) {
+            return null;
+        }
+
+        $startText = $this->formatIndonesianDate($start, $shortMonth);
+        if ($start->isSameDay($end)) {
+            return $startText;
+        }
+
+        $endText = $this->formatIndonesianDate($end, $shortMonth);
+
+        return "{$startText} – {$endText}";
+    }
+
+    /**
+     * @return list<string>
+     */
+    public function allowedPrincipleStatuses(): array
+    {
+        $configured = $this->principle_allowed_statuses;
+        if (! is_array($configured) || $configured === []) {
+            return ProposalItem::STATUSES;
+        }
+
+        $filtered = array_values(array_intersect(ProposalItem::STATUSES, $configured));
+
+        return $filtered !== [] ? $filtered : ProposalItem::STATUSES;
+    }
+
+    public function showsBasePriceToPrinciple(): bool
+    {
+        return $this->principle_show_base_price ?? true;
+    }
+
+    public function showsApolPriceToPrinciple(): bool
+    {
+        return $this->principle_show_apol_price ?? true;
+    }
+
+    /**
+     * @return array{open_starts_at: string, open_ends_at: string}
+     */
+    public static function defaultPrincipleDatesForYear(int $periodYear, ?Carbon $now = null): array
+    {
+        $current = ($now ?? Carbon::now('Asia/Jakarta'))->copy()->timezone('Asia/Jakarta')->startOfDay();
+        $minStart = Carbon::create($periodYear - 1, 1, 1, 0, 0, 0, 'Asia/Jakarta')->startOfDay();
+        $maxEnd = Carbon::create($periodYear, 12, 31, 0, 0, 0, 'Asia/Jakarta')->startOfDay();
+
+        if ($current->betweenIncluded($minStart, $maxEnd)) {
+            $end = $current->copy()->addDays(14);
+            if ($end->gt($maxEnd)) {
+                $end = $maxEnd->copy();
+            }
+
+            return [
+                'open_starts_at' => $current->toDateString(),
+                'open_ends_at' => $end->toDateString(),
+            ];
+        }
+
+        $fallback = self::defaultDatesForYear($periodYear, $current);
+
+        return [
+            'open_starts_at' => $fallback['open_starts_at'],
+            'open_ends_at' => $fallback['open_ends_at'],
         ];
     }
 

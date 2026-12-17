@@ -13,3 +13,32 @@
 [x-cloak] {
     display: none !important;
 }
+
+.always-visible-scrollbar::-webkit-scrollbar {
+    -webkit-appearance: none;
+    width: 8px;
+    height: 8px;
+}
+
+.always-visible-scrollbar::-webkit-scrollbar-track {
+    background: #f1f5f9;
+    border-radius: 9999px;
+}
+
+.always-visible-scrollbar::-webkit-scrollbar-thumb {
+    background-color: #94a3b8;
+    border-radius: 9999px;
+    border: 2px solid #f1f5f9;
+}
+
+.always-visible-scrollbar::-webkit-scrollbar-thumb:hover {
+    background-color: #64748b;
+}
+
+@supports not selector(::-webkit-scrollbar) {
+    .always-visible-scrollbar {
+        scrollbar-width: thin;
+        scrollbar-color: #94a3b8 #f1f5f9;
+        scrollbar-gutter: stable;
+    }
+}

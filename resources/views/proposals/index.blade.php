@@ -238,6 +238,11 @@
                             @php
                                 $status = $item->review_status ?? \App\Models\ProposalItem::STATUS_PENDING;
                                 $medKey = mb_strtolower(\App\Support\TextNormalizer::collapseWhitespace($item->medicine_name));
+                                $principalKey = mb_strtolower(\App\Support\TextNormalizer::collapseWhitespace($item->principal_name ?? ''));
+                                $offerKey = $item->period_year.'|'.$principalKey.'|'.$medKey;
+                                $principalOfferInfo = $principalOfferLookup['offers'][$offerKey] ?? null;
+                                $principalDetailUrl = $principalOfferInfo['detail_url']
+                                    ?? ($principalOfferLookup['invitations'][$item->period_year.'|'.$principalKey] ?? null);
                                 $doctorCount = $duplicateDoctorCounts[$medKey] ?? 1;
                             @endphp
                             <tr class="group hover:bg-slate-50/70 transition-colors">
@@ -290,7 +295,32 @@
                                     {{ $item->apol_price !== null ? 'Rp '.number_format((float) $item->apol_price, 0, ',', '.') : '-' }}
                                 </td>
                                 <td class="py-3 px-3 whitespace-nowrap text-right font-mono text-[11px] text-emerald-800 font-semibold">
-                                    {{ $item->principle_offer_price !== null ? 'Rp '.number_format((float) $item->principle_offer_price, 0, ',', '.') : '-' }}
+                                    <div>{{ $item->principle_offer_price !== null ? 'Rp '.number_format((float) $item->principle_offer_price, 0, ',', '.') : '-' }}</div>
+                                    @if ($principalOfferInfo !== null)
+                                        <div class="mt-1 font-sans">
+                                            @if ($principalOfferInfo['needs_apply'] && $principalOfferInfo['offer_price'] !== null)
+                                                <a href="{{ $principalOfferInfo['detail_url'] }}"
+                                                   class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-amber-100 text-amber-800 hover:bg-amber-200 border border-amber-200">
+                                                    Ada penawaran baru (Rp {{ number_format((float) $principalOfferInfo['offer_price'], 0, ',', '.') }})
+                                                </a>
+                                            @elseif ($principalOfferInfo['availability_status'] === 'unavailable')
+                                                <a href="{{ $principalOfferInfo['detail_url'] }}"
+                                                   class="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold bg-rose-50 text-rose-700 hover:bg-rose-100 border border-rose-200">
+                                                    Tidak Tersedia
+                                                </a>
+                                            @elseif ($principalOfferInfo['availability_status'] === 'discontinued')
+                                                <a href="{{ $principalOfferInfo['detail_url'] }}"
+                                                   class="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold bg-slate-100 text-slate-700 hover:bg-slate-200 border border-slate-200">
+                                                    Discontinue
+                                                </a>
+                                            @elseif ($principalOfferInfo['availability_status'] === 'available')
+                                                <a href="{{ $principalOfferInfo['detail_url'] }}"
+                                                   class="inline-flex items-center text-[10px] font-semibold text-emerald-700 hover:text-emerald-900 underline decoration-emerald-300">
+                                                    Detail Penawaran ↗
+                                                </a>
+                                            @endif
+                                        </div>
+                                    @endif
                                 </td>
                                 <td class="py-3 px-3 text-slate-700 whitespace-pre-line leading-relaxed">
                                     {{ $item->clinical_justification ?: '-' }}
@@ -348,6 +378,8 @@
                                                     'vendor_notes' => $item->vendor_notes ?? '',
                                                     'apol_price' => $item->apol_price !== null ? (float) $item->apol_price : '',
                                                     'principle_offer_price' => $item->principle_offer_price !== null ? (float) $item->principle_offer_price : '',
+                                                    'principal_offer' => $principalOfferInfo,
+                                                    'principal_detail_url' => $principalDetailUrl,
                                                 ]))"
                                                 class="px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-[11px] font-semibold cursor-pointer">
                                             Telaah
@@ -397,97 +429,144 @@
         <!-- Modal Telaah & Harga Principle -->
         <div x-show="showReviewModal"
              x-transition.opacity.duration.200ms
-             class="fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4"
+             @keydown.escape.window="if (showReviewModal) showReviewModal = false"
+             class="fixed inset-0 m-0! z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4"
              style="display: none;">
-            <div class="relative bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-200 space-y-4"
+            <div class="relative bg-white rounded-2xl max-w-lg w-full max-h-[90vh] flex flex-col shadow-2xl border border-slate-200 overflow-hidden"
                  @click.outside="showReviewModal = false">
 
-                <div class="flex items-center justify-between pb-3 border-b border-slate-100">
+                <div class="shrink-0 flex items-center justify-between px-6 py-4 border-b border-slate-100">
                     <h3 class="text-base font-bold text-slate-900">Telaah KFT &amp; Pemetaan Harga</h3>
                     <button type="button" @click="showReviewModal = false" class="text-slate-400 hover:text-slate-600 cursor-pointer">&times;</button>
                 </div>
 
-                <div class="p-3 bg-slate-50 rounded-xl border border-slate-200 text-xs space-y-1">
-                    <div class="flex items-center justify-between">
-                        <span class="text-slate-500">Nama Obat:</span>
-                        <span class="font-bold text-emerald-950 text-right" x-text="reviewMedicineName"></span>
-                    </div>
-                    <div class="flex items-center justify-between">
-                        <span class="text-slate-500">Dokter Pengusul:</span>
-                        <span class="font-medium text-slate-800 text-right" x-text="reviewDoctorName"></span>
-                    </div>
-                    <div class="flex items-center justify-between" x-show="reviewPrincipalName">
-                        <span class="text-slate-500">Principle:</span>
-                        <span class="font-medium text-slate-800 text-right" x-text="reviewPrincipalName"></span>
-                    </div>
-                </div>
+                <form @submit.prevent="submitReview()" class="flex flex-col flex-1 min-h-0">
+                    <div class="flex-1 min-h-0 overflow-y-auto always-visible-scrollbar px-6 py-4 space-y-4">
+                        <div class="p-3 bg-slate-50 rounded-xl border border-slate-200 text-xs space-y-1">
+                            <div class="flex items-center justify-between">
+                                <span class="text-slate-500">Nama Obat:</span>
+                                <span class="font-bold text-emerald-950 text-right" x-text="reviewMedicineName"></span>
+                            </div>
+                            <div class="flex items-center justify-between">
+                                <span class="text-slate-500">Dokter Pengusul:</span>
+                                <span class="font-medium text-slate-800 text-right" x-text="reviewDoctorName"></span>
+                            </div>
+                            <div class="flex items-center justify-between" x-show="reviewPrincipalName">
+                                <span class="text-slate-500">Principle:</span>
+                                <span class="font-medium text-slate-800 text-right" x-text="reviewPrincipalName"></span>
+                            </div>
+                        </div>
 
-                <template x-if="reviewError">
-                    <div class="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs" x-text="reviewError"></div>
-                </template>
-                <template x-if="reviewSuccess">
-                    <div class="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs" x-text="reviewSuccess"></div>
-                </template>
-
-                <form @submit.prevent="submitReview()" class="space-y-3.5">
-                    <div class="relative" x-data="{ statusOpen: false }">
-                        <label class="block text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-1">Status Telaah</label>
-                        <button type="button"
-                                @click="statusOpen = !statusOpen"
-                                class="w-full flex items-center justify-between h-[38px] px-3 rounded-xl border border-slate-300 bg-white text-xs text-slate-800 shadow-2xs hover:border-slate-400 focus:outline-hidden cursor-pointer">
-                            <span x-text="{ pending: 'Menunggu Telaah', disetujui: 'DISETUJUI', ditolak: 'DITOLAK', dipertimbangkan: 'DIPERTIMBANGKAN' }[reviewStatus] || 'Menunggu Telaah'"></span>
-                            <svg class="w-4 h-4 text-slate-400 transition-transform" :class="{ 'rotate-180': statusOpen }" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" />
-                            </svg>
-                        </button>
-                        <div x-show="statusOpen"
-                             @click.outside="statusOpen = false"
-                             class="absolute z-30 mt-1 w-full bg-white rounded-xl border border-slate-200 shadow-lg py-1 text-xs"
+                        <div x-show="reviewPrincipalOffer || reviewPrincipalDetailUrl"
+                             class="p-3 bg-emerald-50/60 rounded-xl border border-emerald-200 text-xs space-y-1.5"
                              style="display: none;">
-                            <div @click="reviewStatus = 'pending'; statusOpen = false" class="px-3 py-2 cursor-pointer hover:bg-amber-50 text-amber-900">Menunggu Telaah</div>
-                            <div @click="reviewStatus = 'disetujui'; statusOpen = false" class="px-3 py-2 cursor-pointer hover:bg-emerald-50 text-emerald-900">DISETUJUI</div>
-                            <div @click="reviewStatus = 'ditolak'; statusOpen = false" class="px-3 py-2 cursor-pointer hover:bg-rose-50 text-rose-900">DITOLAK</div>
-                            <div @click="reviewStatus = 'dipertimbangkan'; statusOpen = false" class="px-3 py-2 cursor-pointer hover:bg-sky-50 text-sky-900">DIPERTIMBANGKAN</div>
+                            <div class="flex items-center justify-between gap-2">
+                                <span class="font-bold text-emerald-900">Info Portal Penawaran Principle</span>
+                                <a x-show="reviewPrincipalDetailUrl"
+                                   :href="reviewPrincipalDetailUrl"
+                                   class="text-[11px] font-semibold text-emerald-700 hover:text-emerald-900 underline">
+                                    Buka Detail Penawaran Principle ↗
+                                </a>
+                            </div>
+                            <template x-if="reviewPrincipalOffer">
+                                <div class="space-y-1 text-[11px] text-slate-700">
+                                    <div class="flex items-center justify-between gap-2">
+                                        <span class="text-slate-500">Ketersediaan:</span>
+                                        <span class="font-semibold text-slate-800" x-text="reviewPrincipalOffer.availability_label"></span>
+                                    </div>
+                                    <div class="flex items-center justify-between gap-2" x-show="reviewPrincipalOffer.offer_price !== null">
+                                        <span class="text-slate-500">Penawaran Asli Principle:</span>
+                                        <span class="font-mono font-bold text-emerald-800" x-text="'Rp ' + Number(reviewPrincipalOffer.offer_price).toLocaleString('id-ID')"></span>
+                                    </div>
+                                    <div class="flex items-center justify-between gap-2" x-show="reviewPrincipalOffer.packaging_unit">
+                                        <span class="text-slate-500">Kemasan / PPN:</span>
+                                        <span class="font-medium text-slate-800" x-text="(reviewPrincipalOffer.packaging_unit || '-') + ' • ' + (reviewPrincipalOffer.ppn_label || '-')"></span>
+                                    </div>
+                                    <div x-show="reviewPrincipalOffer.principle_notes" class="text-slate-600 bg-white/80 rounded-lg px-2 py-1 border border-emerald-100">
+                                        <span class="font-semibold">Catatan Principle:</span> <span x-text="reviewPrincipalOffer.principle_notes"></span>
+                                    </div>
+                                    <div class="flex items-center justify-between gap-2" x-show="reviewPrincipalOffer.pic_name || reviewPrincipalOffer.pic_phone">
+                                        <span class="text-slate-500">PIC:</span>
+                                        <span class="font-medium text-slate-800" x-text="[reviewPrincipalOffer.pic_name, reviewPrincipalOffer.pic_phone].filter(Boolean).join(' • ')"></span>
+                                    </div>
+                                    <div x-show="reviewPrincipalOffer.offer_letter_url">
+                                        <a :href="reviewPrincipalOffer.offer_letter_url" target="_blank" rel="noopener noreferrer" class="text-sky-700 hover:underline font-medium">
+                                            Lihat Surat Penawaran Resmi ↗
+                                        </a>
+                                    </div>
+                                    <div class="text-[10px] text-slate-500" x-text="reviewPrincipalOffer.applied_to_recap_at ? ('Diterapkan ke rekap: ' + reviewPrincipalOffer.applied_to_recap_at + ' oleh ' + (reviewPrincipalOffer.applied_by || 'Admin')) : 'Belum diterapkan ke harga rekapitulasi'"></div>
+                                </div>
+                            </template>
+                        </div>
+
+                        <template x-if="reviewError">
+                            <div class="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs" x-text="reviewError"></div>
+                        </template>
+                        <template x-if="reviewSuccess">
+                            <div class="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs" x-text="reviewSuccess"></div>
+                        </template>
+
+                        <div class="space-y-3.5">
+                            <div class="relative" x-data="{ statusOpen: false }">
+                                <label class="block text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-1">Status Telaah</label>
+                                <button type="button"
+                                        @click="statusOpen = !statusOpen"
+                                        class="w-full flex items-center justify-between h-[38px] px-3 rounded-xl border border-slate-300 bg-white text-xs text-slate-800 shadow-2xs hover:border-slate-400 focus:outline-hidden cursor-pointer">
+                                    <span x-text="{ pending: 'Menunggu Telaah', disetujui: 'DISETUJUI', ditolak: 'DITOLAK', dipertimbangkan: 'DIPERTIMBANGKAN' }[reviewStatus] || 'Menunggu Telaah'"></span>
+                                    <svg class="w-4 h-4 text-slate-400 transition-transform" :class="{ 'rotate-180': statusOpen }" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" />
+                                    </svg>
+                                </button>
+                                <div x-show="statusOpen"
+                                     @click.outside="statusOpen = false"
+                                     class="absolute z-30 mt-1 w-full bg-white rounded-xl border border-slate-200 shadow-lg py-1 text-xs"
+                                     style="display: none;">
+                                    <div @click="reviewStatus = 'pending'; statusOpen = false" class="px-3 py-2 cursor-pointer hover:bg-amber-50 text-amber-900">Menunggu Telaah</div>
+                                    <div @click="reviewStatus = 'disetujui'; statusOpen = false" class="px-3 py-2 cursor-pointer hover:bg-emerald-50 text-emerald-900">DISETUJUI</div>
+                                    <div @click="reviewStatus = 'ditolak'; statusOpen = false" class="px-3 py-2 cursor-pointer hover:bg-rose-50 text-rose-900">DITOLAK</div>
+                                    <div @click="reviewStatus = 'dipertimbangkan'; statusOpen = false" class="px-3 py-2 cursor-pointer hover:bg-sky-50 text-sky-900">DIPERTIMBANGKAN</div>
+                                </div>
+                            </div>
+
+                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                <div>
+                                    <label class="block text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-1">Harga APOL (Rp)</label>
+                                    <input type="number" step="0.01" min="0" x-model="reviewApolPrice" placeholder="Contoh: 12000"
+                                           class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs text-slate-800 focus:border-emerald-600 focus:outline-hidden">
+                                </div>
+                                <div>
+                                    <label class="block text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-1">Harga Penawaran Principle (Rp)</label>
+                                    <input type="number" step="0.01" min="0" x-model="reviewPrincipleOfferPrice" placeholder="Contoh: 11500"
+                                           class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs text-slate-800 focus:border-emerald-600 focus:outline-hidden">
+                                </div>
+                            </div>
+
+                            <div class="space-y-1.5 text-[11px] text-slate-700 bg-slate-50 p-3 rounded-xl border border-slate-200">
+                                <label class="flex items-center gap-2 cursor-pointer">
+                                    <input type="checkbox" x-model="applyApolToSameIngredient" class="rounded border-slate-300 text-emerald-600">
+                                    <span>Terapkan Harga APOL ke seluruh obat dengan bahan aktif yang sama pada periode ini</span>
+                                </label>
+                                <label class="flex items-center gap-2 cursor-pointer">
+                                    <input type="checkbox" x-model="applyPriceToSameMedicine" class="rounded border-slate-300 text-emerald-600">
+                                    <span>Terapkan Harga &amp; Catatan Principle ke obat &amp; principle yang sama pada periode ini</span>
+                                </label>
+                            </div>
+
+                            <div>
+                                <label class="block text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-1">Catatan Farmasi untuk Principle (Ekspor Vendor)</label>
+                                <textarea x-model="reviewVendorNotes" rows="2" maxlength="2000" placeholder="Catatan khusus untuk penawaran principle..."
+                                          class="w-full rounded-xl border border-slate-300 p-2.5 text-xs text-slate-800 focus:border-emerald-600 focus:outline-hidden"></textarea>
+                            </div>
+
+                            <div>
+                                <label class="block text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-1">Catatan Pertimbangan Internal KFT</label>
+                                <textarea x-model="reviewNotes" rows="3" maxlength="2000" placeholder="Catatan telaah KFT..."
+                                          class="w-full rounded-xl border border-slate-300 p-2.5 text-xs text-slate-800 focus:border-emerald-600 focus:outline-hidden"></textarea>
+                            </div>
                         </div>
                     </div>
 
-                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                        <div>
-                            <label class="block text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-1">Harga APOL (Rp)</label>
-                            <input type="number" step="0.01" min="0" x-model="reviewApolPrice" placeholder="Contoh: 12000"
-                                   class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs text-slate-800 focus:border-emerald-600 focus:outline-hidden">
-                        </div>
-                        <div>
-                            <label class="block text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-1">Harga Penawaran Principle (Rp)</label>
-                            <input type="number" step="0.01" min="0" x-model="reviewPrincipleOfferPrice" placeholder="Contoh: 11500"
-                                   class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs text-slate-800 focus:border-emerald-600 focus:outline-hidden">
-                        </div>
-                    </div>
-
-                    <div class="space-y-1.5 text-[11px] text-slate-700 bg-slate-50 p-3 rounded-xl border border-slate-200">
-                        <label class="flex items-center gap-2 cursor-pointer">
-                            <input type="checkbox" x-model="applyApolToSameIngredient" class="rounded border-slate-300 text-emerald-600">
-                            <span>Terapkan Harga APOL ke seluruh obat dengan bahan aktif yang sama pada periode ini</span>
-                        </label>
-                        <label class="flex items-center gap-2 cursor-pointer">
-                            <input type="checkbox" x-model="applyPriceToSameMedicine" class="rounded border-slate-300 text-emerald-600">
-                            <span>Terapkan Harga &amp; Catatan Principle ke obat &amp; principle yang sama pada periode ini</span>
-                        </label>
-                    </div>
-
-                    <div>
-                        <label class="block text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-1">Catatan Farmasi untuk Principle (Ekspor Vendor)</label>
-                        <textarea x-model="reviewVendorNotes" rows="2" maxlength="2000" placeholder="Catatan khusus untuk penawaran principle..."
-                                  class="w-full rounded-xl border border-slate-300 p-2.5 text-xs text-slate-800 focus:border-emerald-600 focus:outline-hidden"></textarea>
-                    </div>
-
-                    <div>
-                        <label class="block text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-1">Catatan Pertimbangan Internal KFT</label>
-                        <textarea x-model="reviewNotes" rows="3" maxlength="2000" placeholder="Catatan telaah KFT..."
-                                  class="w-full rounded-xl border border-slate-300 p-2.5 text-xs text-slate-800 focus:border-emerald-600 focus:outline-hidden"></textarea>
-                    </div>
-
-                    <div class="pt-2 flex items-center justify-end gap-2">
+                    <div class="shrink-0 px-6 py-3.5 border-t border-slate-100 bg-slate-50/70 flex items-center justify-end gap-2">
                         <button type="button" @click="showReviewModal = false" class="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-semibold cursor-pointer">Batal</button>
                         <button type="submit" :disabled="reviewLoading" class="px-4 py-2 bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 text-white rounded-xl text-xs font-semibold cursor-pointer">
                             <span x-text="reviewLoading ? 'Menyimpan...' : 'Simpan Telaah'"></span>
@@ -500,9 +579,9 @@
         <!-- Modal Edit Item (Admin) -->
         <div x-show="showEditModal"
              x-transition.opacity
-             class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs"
+             class="fixed inset-0 m-0! z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs"
              style="display: none;">
-            <div @click.outside="showEditModal = false" class="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-200 space-y-4">
+            <div @click.outside="showEditModal = false" class="bg-white rounded-2xl max-w-lg w-full max-h-[90vh] overflow-y-auto always-visible-scrollbar p-6 shadow-2xl border border-slate-200 space-y-4">
                 <div class="flex items-center justify-between border-b border-slate-100 pb-3">
                     <h3 class="text-base font-bold text-slate-900">Edit Data Item Usulan</h3>
                     <button type="button" @click="showEditModal = false" class="text-slate-400 hover:text-slate-600 cursor-pointer">&times;</button>
@@ -543,7 +622,7 @@
         <!-- Modal Export per Principle -->
         <div x-show="showPrincipleExportModal"
              x-transition.opacity
-             class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs"
+             class="fixed inset-0 m-0! z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs"
              style="display: none;">
             <div @click.outside="showPrincipleExportModal = false" class="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-4">
                 <div class="flex items-center justify-between border-b border-slate-100 pb-3">
@@ -611,6 +690,8 @@
                 reviewVendorNotes: '',
                 reviewApolPrice: '',
                 reviewPrincipleOfferPrice: '',
+                reviewPrincipalOffer: null,
+                reviewPrincipalDetailUrl: null,
                 applyApolToSameIngredient: false,
                 applyPriceToSameMedicine: true,
                 reviewLoading: false,
@@ -639,6 +720,8 @@
                     this.reviewVendorNotes = item.vendor_notes || '';
                     this.reviewApolPrice = item.apol_price !== '' && item.apol_price !== null ? item.apol_price : '';
                     this.reviewPrincipleOfferPrice = item.principle_offer_price !== '' && item.principle_offer_price !== null ? item.principle_offer_price : '';
+                    this.reviewPrincipalOffer = item.principal_offer || null;
+                    this.reviewPrincipalDetailUrl = item.principal_detail_url || null;
                     this.applyApolToSameIngredient = false;
                     this.applyPriceToSameMedicine = true;
                     this.reviewError = '';

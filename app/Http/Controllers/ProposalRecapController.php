@@ -9,13 +9,15 @@ use App\Models\ProposalItem;
 use App\Queries\ProposalConsensusQuery;
 use App\Queries\ProposalItemRecapQuery;
 use App\Services\FormularySessionService;
+use App\Services\PrincipalPortalService;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\Request;
 
 class ProposalRecapController extends Controller
 {
     public function __construct(
-        private readonly FormularySessionService $session
+        private readonly FormularySessionService $session,
+        private readonly PrincipalPortalService $principalPortalService
     ) {}
 
     /**
@@ -162,6 +164,9 @@ class ProposalRecapController extends Controller
         $items = $activeTab !== 'consensus'
             ? $activeQuery->paginate(25)->withQueryString()
             : null;
+        $principalOfferLookup = $items !== null
+            ? $this->principalPortalService->buildRecapOfferLookup($items->getCollection())
+            : ['offers' => [], 'invitations' => []];
         $consensusItems = $activeTab === 'consensus'
             ? ProposalConsensusQuery::paginate($baseFilters, 15)
             : null;
@@ -210,6 +215,7 @@ class ProposalRecapController extends Controller
             'activeTab' => $activeTab,
             'consensusMetrics' => $consensusMetrics,
             'consensusItems' => $consensusItems,
+            'principalOfferLookup' => $principalOfferLookup,
         ]);
     }
 }

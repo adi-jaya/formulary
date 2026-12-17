@@ -477,7 +477,7 @@
              role="dialog"
              aria-modal="true"
              aria-labelledby="generate-all-passcodes-title"
-             class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs"
+             class="fixed inset-0 m-0! z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs"
              style="display: none;">
             <div @click.outside="if (!isGeneratingAll) showGenerateAllModal = false"
                  class="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-md w-full p-6 space-y-4">
@@ -527,7 +527,7 @@
              role="dialog"
              aria-modal="true"
              aria-labelledby="regenerate-passcode-title"
-             class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs"
+             class="fixed inset-0 m-0! z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs"
              style="display: none;">
             <div @click.outside="closeRegenerateModal()"
                  class="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-md w-full p-6 space-y-4">

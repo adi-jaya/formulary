@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Models\FormularyPeriod;
+use App\Models\PrincipalInvitation;
 use App\Models\ProposalItem;
 use App\Queries\ProposalItemRecapQuery;
 use App\Support\SpreadsheetSanitizer;
@@ -276,6 +278,128 @@ class ProposalExportService
         }
 
         return $zipPath;
+    }
+
+    /**
+     * Generates a vendor-safe summary XLSX file for the Principle Portal.
+     *
+     * @param  list<array<string, mixed>>  $rows
+     */
+    public function generatePrincipalPortalSummaryXlsx(
+        PrincipalInvitation $invitation,
+        FormularyPeriod $period,
+        array $rows
+    ): string {
+        $showBasePrice = $period->showsBasePriceToPrinciple();
+        $showApolPrice = $period->showsApolPriceToPrinciple();
+
+        $options = new Options;
+        $col = 1;
+        $options->setColumnWidth(6, $col++);  // No
+        $options->setColumnWidth(36, $col++); // Nama Obat
+        $options->setColumnWidth(26, $col++); // Bahan Aktif
+        $options->setColumnWidth(16, $col++); // Jumlah Pengusul
+        if ($showBasePrice) {
+            $options->setColumnWidth(16, $col++); // Harga Dasar
+        }
+        if ($showApolPrice) {
+            $options->setColumnWidth(16, $col++); // Harga APOL
+        }
+        $options->setColumnWidth(20, $col++); // Status Ketersediaan
+        $options->setColumnWidth(22, $col++); // Harga Penawaran Principle
+        $options->setColumnWidth(18, $col++); // Satuan Kemasan
+        $options->setColumnWidth(22, $col++); // Keterangan PPN
+        $options->setColumnWidth(32, $col++); // Catatan Farmasi
+        $options->setColumnWidth(32, $col++); // Catatan Principle
+
+        $tempPath = $this->createTempFilePath('portal_principle_summary_', 'xlsx');
+        $writer = new Writer($options);
+        $writer->openToFile($tempPath);
+
+        $styles = $this->createStyles();
+        $writer->getCurrentSheet()->setName('Ringkasan Penawaran');
+
+        $writer->addRow(Row::fromValues([
+            SpreadsheetSanitizer::sanitizeCell('RINGKASAN PENAWARAN OBAT FORMULARIUM — '.$invitation->principal_name),
+        ], $styles['title']));
+
+        $nowStr = Carbon::now('Asia/Jakarta')->translatedFormat('d F Y H:i').' WIB';
+        $statusLabel = $invitation->isFinalized() ? 'Final' : 'Draft';
+        $picInfo = trim(($invitation->pic_name ?? '').($invitation->pic_phone ? ' ('.$invitation->pic_phone.')' : ''));
+        $metaLine = "Periode Tahun: {$invitation->period_year} • Status: {$statusLabel}";
+        if ($picInfo !== '') {
+            $metaLine .= ' • PIC: '.SpreadsheetSanitizer::sanitizeCell($picInfo);
+        }
+        $metaLine .= " • Dicetak pada: {$nowStr}";
+
+        $writer->addRow(Row::fromValues([$metaLine], $styles['meta']));
+
+        if ($invitation->offer_letter_url !== null && $invitation->offer_letter_url !== '') {
+            $writer->addRow(Row::fromValues([
+                'Tautan Surat Penawaran: '.SpreadsheetSanitizer::sanitizeCell($invitation->offer_letter_url),
+            ], $styles['meta']));
+        }
+
+        $writer->addRow(Row::fromValues(['']));
+
+        $headers = [
+            'No',
+            'Nama Obat',
+            'Bahan Aktif',
+            'Jumlah Pengusul',
+        ];
+        if ($showBasePrice) {
+            $headers[] = 'Harga Dasar';
+        }
+        if ($showApolPrice) {
+            $headers[] = 'Harga APOL';
+        }
+        $headers[] = 'Status Ketersediaan';
+        $headers[] = 'Harga Penawaran Principle';
+        $headers[] = 'Satuan Kemasan';
+        $headers[] = 'Keterangan PPN';
+        $headers[] = 'Catatan Farmasi';
+        $headers[] = 'Catatan Principle';
+
+        $writer->addRow(Row::fromValues($headers, $styles['header']));
+
+        $no = 1;
+        foreach ($rows as $row) {
+            $cells = [
+                $no++,
+                SpreadsheetSanitizer::sanitizeCell((string) ($row['medicine_name'] ?? '')),
+                ! empty($row['active_ingredient'])
+                    ? SpreadsheetSanitizer::sanitizeCell((string) $row['active_ingredient'])
+                    : '-',
+                (int) ($row['proposer_count'] ?? 0),
+            ];
+
+            if ($showBasePrice) {
+                $cells[] = isset($row['base_price']) && $row['base_price'] !== null ? (float) $row['base_price'] : '-';
+            }
+            if ($showApolPrice) {
+                $cells[] = isset($row['apol_price']) && $row['apol_price'] !== null ? (float) $row['apol_price'] : '-';
+            }
+
+            $cells[] = SpreadsheetSanitizer::sanitizeCell((string) ($row['availability_label'] ?? 'Belum Direspons'));
+            $cells[] = isset($row['offer_price']) && $row['offer_price'] !== null ? (float) $row['offer_price'] : '-';
+            $cells[] = ! empty($row['packaging_unit'])
+                ? SpreadsheetSanitizer::sanitizeCell((string) $row['packaging_unit'])
+                : '-';
+            $cells[] = SpreadsheetSanitizer::sanitizeCell((string) ($row['ppn_label'] ?? '-'));
+            $cells[] = ! empty($row['vendor_notes'])
+                ? SpreadsheetSanitizer::sanitizeCell((string) $row['vendor_notes'])
+                : '-';
+            $cells[] = ! empty($row['principle_notes'])
+                ? SpreadsheetSanitizer::sanitizeCell((string) $row['principle_notes'])
+                : '-';
+
+            $writer->addRow(Row::fromValues($cells, $styles['data']));
+        }
+
+        $writer->close();
+
+        return $tempPath;
     }
 
     /**
