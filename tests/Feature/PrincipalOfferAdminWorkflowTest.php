@@ -337,4 +337,16 @@ it('renders apply confirmation modal on principle detail and primary nav bar out
     expect($headerEndPos)->not->toBeFalse()
         ->and($navPos)->not->toBeFalse()
         ->and($navPos)->toBeGreaterThan($headerEndPos);
+
+    $offersHtml = $this->actingAsAdmin()
+        ->get('/principle-offers?year=2026')
+        ->assertOk()
+        ->assertSee('Buat Magic Link untuk Semua Principle')
+        ->assertSee('aria-haspopup="menu"', false)
+        ->assertSee('role="tooltip"', false)
+        ->getContent();
+
+    expect($offersHtml)
+        ->toContain('x-data="actionMenu()"')
+        ->toContain('x-data="metricPopover()"');
 });

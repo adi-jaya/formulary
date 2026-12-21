@@ -532,6 +532,210 @@ Alpine.data('customSelect', (config) => ({
     },
 }));
 
+Alpine.data('actionMenu', () => ({
+    open: false,
+    positioned: false,
+    menuId: '',
+    top: 0,
+    left: 0,
+    _onScroll: null,
+    _onResize: null,
+    _onCloseOthers: null,
+
+    init() {
+        this.menuId = 'am-' + Math.random().toString(36).slice(2, 9);
+        this._onScroll = () => {
+            if (this.open) this.close();
+        };
+        this._onResize = () => {
+            if (this.open) this.close();
+        };
+        this._onCloseOthers = (e) => {
+            if (e.detail !== this.menuId && this.open) {
+                this.close();
+            }
+        };
+
+        window.addEventListener('scroll', this._onScroll, true);
+        window.addEventListener('resize', this._onResize);
+        window.addEventListener('formulary:close-action-menus', this._onCloseOthers);
+    },
+
+    destroy() {
+        window.removeEventListener('scroll', this._onScroll, true);
+        window.removeEventListener('resize', this._onResize);
+        window.removeEventListener('formulary:close-action-menus', this._onCloseOthers);
+    },
+
+    toggle() {
+        if (this.open) {
+            this.close();
+            return;
+        }
+        window.dispatchEvent(new CustomEvent('formulary:close-action-menus', { detail: this.menuId }));
+        window.dispatchEvent(new CustomEvent('formulary:close-metric-popovers', { detail: null }));
+        this.positioned = false;
+        this.open = true;
+        this.$nextTick(() => this.updatePosition());
+    },
+
+    close() {
+        this.open = false;
+        this.positioned = false;
+    },
+
+    updatePosition() {
+        if (!this.$refs.trigger || !this.$refs.panel) return;
+        const rect = this.$refs.trigger.getBoundingClientRect();
+        const panelRect = this.$refs.panel.getBoundingClientRect();
+        const panelW = panelRect.width || 208;
+        const panelH = panelRect.height || 160;
+
+        const left = Math.max(12, Math.min(rect.right - panelW, window.innerWidth - panelW - 12));
+        let top = rect.bottom + 6;
+        if (top + panelH + 12 > window.innerHeight && rect.top - panelH - 6 >= 12) {
+            top = rect.top - panelH - 6;
+        }
+
+        this.top = Math.round(top);
+        this.left = Math.round(left);
+        this.positioned = true;
+    },
+}));
+
+Alpine.data('metricPopover', () => ({
+    open: false,
+    hoverOpen: false,
+    positioned: false,
+    popoverId: '',
+    top: 0,
+    left: 0,
+    _onScroll: null,
+    _onResize: null,
+    _onCloseOthers: null,
+
+    get isVisible() {
+        return this.open || this.hoverOpen;
+    },
+
+    init() {
+        this.popoverId = 'mp-' + Math.random().toString(36).slice(2, 9);
+        this._onScroll = () => {
+            if (this.isVisible) this.close();
+        };
+        this._onResize = () => {
+            if (this.isVisible) this.close();
+        };
+        this._onCloseOthers = (e) => {
+            if (e.detail !== this.popoverId && this.isVisible) {
+                this.close();
+            }
+        };
+
+        window.addEventListener('scroll', this._onScroll, true);
+        window.addEventListener('resize', this._onResize);
+        window.addEventListener('formulary:close-metric-popovers', this._onCloseOthers);
+    },
+
+    destroy() {
+        window.removeEventListener('scroll', this._onScroll, true);
+        window.removeEventListener('resize', this._onResize);
+        window.removeEventListener('formulary:close-metric-popovers', this._onCloseOthers);
+    },
+
+    openHover() {
+        if (window.matchMedia && !window.matchMedia('(hover: hover)').matches) return;
+        if (this.open) return;
+        this.positioned = false;
+        this.hoverOpen = true;
+        this.$nextTick(() => this.updatePosition());
+    },
+
+    closeHover() {
+        this.hoverOpen = false;
+        if (!this.open) {
+            this.positioned = false;
+        }
+    },
+
+    toggleTap() {
+        if (this.open) {
+            this.close();
+            return;
+        }
+        window.dispatchEvent(new CustomEvent('formulary:close-metric-popovers', { detail: this.popoverId }));
+        window.dispatchEvent(new CustomEvent('formulary:close-action-menus', { detail: null }));
+        this.hoverOpen = false;
+        this.positioned = false;
+        this.open = true;
+        this.$nextTick(() => this.updatePosition());
+    },
+
+    close() {
+        this.open = false;
+        this.hoverOpen = false;
+        this.positioned = false;
+    },
+
+    updatePosition() {
+        if (!this.$refs.trigger || !this.$refs.panel) return;
+        const rect = this.$refs.trigger.getBoundingClientRect();
+        const panelRect = this.$refs.panel.getBoundingClientRect();
+        const panelW = panelRect.width || 240;
+        const panelH = panelRect.height || 80;
+
+        const centeredLeft = rect.left + (rect.width / 2) - (panelW / 2);
+        const left = Math.max(12, Math.min(centeredLeft, window.innerWidth - panelW - 12));
+        let top = rect.bottom + 8;
+        if (top + panelH + 12 > window.innerHeight && rect.top - panelH - 8 >= 12) {
+            top = rect.top - panelH - 8;
+        }
+
+        this.top = Math.round(top);
+        this.left = Math.round(left);
+        this.positioned = true;
+    },
+}));
+
+Alpine.data('navScrollFade', () => ({
+    canScrollLeft: false,
+    canScrollRight: false,
+    _onResize: null,
+
+    init() {
+        this._onResize = () => this.update();
+        window.addEventListener('resize', this._onResize);
+
+        this.$nextTick(() => {
+            const scroller = this.$refs.scroller;
+            if (scroller) {
+                const active = scroller.querySelector('[aria-current="page"]');
+                if (active && scroller.scrollWidth > scroller.clientWidth) {
+                    const navRect = scroller.getBoundingClientRect();
+                    const activeRect = active.getBoundingClientRect();
+                    scroller.scrollLeft += (activeRect.left - navRect.left) - (scroller.clientWidth - activeRect.width) / 2;
+                }
+            }
+            this.update();
+        });
+    },
+
+    destroy() {
+        window.removeEventListener('resize', this._onResize);
+    },
+
+    update() {
+        const el = this.$refs.scroller;
+        if (!el) return;
+        this.canScrollLeft = el.scrollLeft > 4;
+        this.canScrollRight = el.scrollLeft + el.clientWidth < el.scrollWidth - 4;
+    },
+
+    scrollByAmount(delta) {
+        this.$refs.scroller?.scrollBy({ left: delta, behavior: 'smooth' });
+    },
+}));
+
 window.Alpine = Alpine;
 
 Alpine.start();

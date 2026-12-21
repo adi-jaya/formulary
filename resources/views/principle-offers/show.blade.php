@@ -20,11 +20,11 @@
         @endif
 
         <!-- Header & Breadcrumb -->
-        <section class="bg-white rounded-2xl shadow-xs border border-slate-200 p-5 sm:p-6 space-y-4">
-            <div class="flex flex-wrap items-center justify-between gap-3">
+        <section class="bg-white rounded-2xl shadow-xs border border-slate-200 p-4 sm:p-6 space-y-4">
+            <div class="flex flex-wrap items-start justify-between gap-3">
                 <div>
                     <a href="{{ route('principle-offers.index', ['year' => $invitation->period_year]) }}"
-                       class="text-xs font-semibold text-emerald-700 hover:text-emerald-900">
+                       class="inline-flex items-center py-1 text-xs font-semibold text-emerald-700 hover:text-emerald-900">
                         &larr; Kembali ke Daftar Penawaran Principle
                     </a>
                     <h2 class="text-xl font-bold text-slate-900 mt-1">{{ $invitation->principal_name }}</h2>
@@ -49,44 +49,73 @@
             </div>
 
             <!-- Action Bar -->
-            <div class="flex flex-wrap items-center gap-2 pt-3 border-t border-slate-100">
-                <a href="{{ $recapUrl }}" class="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold">
-                    Lihat di Rekapitulasi ↗
-                </a>
-                <a href="{{ $portalUrl }}" target="_blank" rel="noopener noreferrer" class="px-3.5 py-2 rounded-xl bg-sky-50 hover:bg-sky-100 text-sky-800 border border-sky-200 text-xs font-semibold">
-                    Buka Portal (Preview) ↗
-                </a>
-
-                @if ($invitation->isFinalized())
-                    <form method="POST" action="{{ route('principle-offers.invitations.access', $invitation) }}">
-                        @csrf
-                        @method('PATCH')
-                        <input type="hidden" name="action" value="reopen">
-                        <button type="submit" class="px-3.5 py-2 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-900 text-xs font-semibold cursor-pointer">
-                            Buka Kunci (Reopen)
-                        </button>
-                    </form>
-                @endif
-
+            <div class="flex flex-wrap items-center justify-between gap-2.5 pt-3 border-t border-slate-100">
                 <form method="POST" action="{{ route('principle-offers.invitations.access', $invitation) }}" class="inline-flex items-center gap-1.5">
                     @csrf
                     @method('PATCH')
-                    <select name="action" onchange="this.form.submit()" class="rounded-xl border border-slate-300 bg-white px-2.5 py-2 text-xs text-slate-700">
+                    <select name="action" onchange="this.form.submit()" class="h-[38px] rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700">
                         <option value="override_default" @selected($invitation->access_override === null)>Akses: Ikuti Jadwal</option>
                         <option value="override_open" @selected($invitation->access_override === 'open')>Akses: Buka Paksa</option>
                         <option value="override_closed" @selected($invitation->access_override === 'closed')>Akses: Tutup Paksa</option>
                     </select>
                 </form>
 
-                @if ($stats['can_apply_count'] > 0)
-                    <button
-                        type="button"
-                        @click="openApplyAllModal({{ $stats['can_apply_count'] }})"
-                        class="ml-auto px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold shadow-xs transition cursor-pointer"
-                    >
-                        Terapkan Semua yang Tersedia ke Rekap ({{ $stats['can_apply_count'] }})
-                    </button>
-                @endif
+                <div class="flex items-center gap-2 ml-auto">
+                    @if ($stats['can_apply_count'] > 0)
+                        <button
+                            type="button"
+                            @click="openApplyAllModal({{ $stats['can_apply_count'] }})"
+                            class="h-[38px] px-3.5 sm:px-4 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold shadow-xs transition cursor-pointer"
+                        >
+                            Terapkan Semua ({{ $stats['can_apply_count'] }})
+                        </button>
+                    @endif
+
+                    <x-action-menu label="Opsi lainnya" width-class="w-56">
+                        <a
+                            href="{{ $recapUrl }}"
+                            role="menuitem"
+                            class="w-full flex items-center gap-2 px-3.5 py-2 text-left text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                        >
+                            <svg class="w-4 h-4 text-slate-500 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                            </svg>
+                            <span>Lihat di Rekapitulasi ↗</span>
+                        </a>
+                        <a
+                            href="{{ $portalUrl }}"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            role="menuitem"
+                            @click="close()"
+                            class="w-full flex items-center gap-2 px-3.5 py-2 text-left text-xs font-semibold text-sky-700 hover:bg-sky-50"
+                        >
+                            <svg class="w-4 h-4 text-sky-600 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14" />
+                            </svg>
+                            <span>Buka Portal (Preview) ↗</span>
+                        </a>
+
+                        @if ($invitation->isFinalized())
+                            <div class="my-1 border-t border-slate-100"></div>
+                            <form method="POST" action="{{ route('principle-offers.invitations.access', $invitation) }}">
+                                @csrf
+                                @method('PATCH')
+                                <input type="hidden" name="action" value="reopen">
+                                <button
+                                    type="submit"
+                                    role="menuitem"
+                                    class="w-full flex items-center gap-2 px-3.5 py-2 text-left text-xs font-semibold text-amber-800 hover:bg-amber-50 cursor-pointer"
+                                >
+                                    <svg class="w-4 h-4 text-amber-600 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 11V7a4 4 0 118 0m-4 8v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2z" />
+                                    </svg>
+                                    <span>Buka Kunci (Reopen)</span>
+                                </button>
+                            </form>
+                        @endif
+                    </x-action-menu>
+                </div>
             </div>
         </section>
 
@@ -103,12 +132,12 @@
                             <th class="py-3 px-3 text-right">Harga Rekap Saat Ini</th>
                             <th class="py-3 px-3">Penawaran Principle</th>
                             <th class="py-3 px-3">Status Penerapan</th>
-                            <th class="py-3 px-3 text-right">Aksi</th>
+                            <th class="sticky right-0 z-20 bg-slate-50 py-3 px-2 w-14 text-center whitespace-nowrap shadow-[-1px_0_0_0_#e2e8f0,-6px_0_12px_-4px_rgba(15,23,42,0.06)]">Aksi</th>
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-slate-100">
                         @forelse ($rows as $idx => $row)
-                            <tr class="hover:bg-slate-50/70">
+                            <tr class="group hover:bg-slate-50/70 transition-colors">
                                 <td class="py-3 px-3 text-center text-slate-400">{{ $idx + 1 }}</td>
                                 <td class="py-3 px-3">
                                     <div class="font-bold text-slate-900">{{ $row['medicine_name'] }}</div>
@@ -166,29 +195,39 @@
                                         <span class="text-slate-400">-</span>
                                     @endif
                                 </td>
-                                <td class="py-3 px-3 text-right whitespace-nowrap space-y-1">
-                                    @if ($row['can_apply'] && $row['offer_id'])
-                                        <button
-                                            type="button"
-                                            @click="openApplySingleModal(@js([
-                                                'offer_id' => $row['offer_id'],
-                                                'medicine_name' => $row['medicine_name'],
-                                                'offer_price' => $row['offer_price'],
-                                                'current_recap_price' => $row['current_recap_price'],
-                                                'has_mixed_recap_prices' => (bool) ($row['has_mixed_recap_prices'] ?? false),
-                                                'proposal_item_count' => (int) $row['proposal_item_count'],
-                                            ]))"
-                                            class="px-2.5 py-1 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-[11px] font-semibold transition cursor-pointer"
+                                <td class="sticky right-0 z-10 bg-white group-hover:bg-slate-50 transition-colors py-3 px-2 text-center whitespace-nowrap shadow-[-1px_0_0_0_#e2e8f0,-6px_0_12px_-4px_rgba(15,23,42,0.06)]">
+                                    <x-action-menu :label="'Aksi untuk ' . $row['medicine_name']" width-class="w-48">
+                                        @if ($row['can_apply'] && $row['offer_id'])
+                                            <button
+                                                type="button"
+                                                role="menuitem"
+                                                @click="close(); openApplySingleModal(@js([
+                                                    'offer_id' => $row['offer_id'],
+                                                    'medicine_name' => $row['medicine_name'],
+                                                    'offer_price' => $row['offer_price'],
+                                                    'current_recap_price' => $row['current_recap_price'],
+                                                    'has_mixed_recap_prices' => (bool) ($row['has_mixed_recap_prices'] ?? false),
+                                                    'proposal_item_count' => (int) $row['proposal_item_count'],
+                                                ]))"
+                                                class="w-full flex items-center gap-2 px-3.5 py-2 text-left text-xs font-bold text-emerald-800 hover:bg-emerald-50 cursor-pointer"
+                                            >
+                                                <svg class="w-4 h-4 text-emerald-600 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7" />
+                                                </svg>
+                                                <span>Terapkan ke Rekap</span>
+                                            </button>
+                                        @endif
+                                        <a
+                                            href="{{ route('proposals.index', ['period_year' => $invitation->period_year, 'principal' => $invitation->principal_name, 'search' => $row['medicine_name']]) }}"
+                                            role="menuitem"
+                                            class="w-full flex items-center gap-2 px-3.5 py-2 text-left text-xs font-semibold text-sky-700 hover:bg-sky-50"
                                         >
-                                            Terapkan ke Rekap
-                                        </button>
-                                    @endif
-                                    <div>
-                                        <a href="{{ route('proposals.index', ['period_year' => $invitation->period_year, 'principal' => $invitation->principal_name, 'search' => $row['medicine_name']]) }}"
-                                           class="text-[11px] font-semibold text-sky-700 hover:underline">
-                                            Lihat di Rekap ↗
+                                            <svg class="w-4 h-4 text-sky-600 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14" />
+                                            </svg>
+                                            <span>Lihat di Rekap ↗</span>
                                         </a>
-                                    </div>
+                                    </x-action-menu>
                                 </td>
                             </tr>
                         @empty

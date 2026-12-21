@@ -115,3 +115,30 @@ it('filters recap items by v2.0.0 review_status and SIMRS availability tabs', fu
         ->assertSee('Obat Baru Menunggu')
         ->assertDontSee('Obat Disetujui SIMRS');
 });
+
+it('renders export dropdown, collapsible tab and filter controls, metric popovers, and triple-dot action menus on recap', function (): void {
+    $proposal = Proposal::create([
+        'doctor_name' => 'dr. C Sp.PD',
+        'proposal_date' => '2026-11-17',
+        'period_year' => 2026,
+    ]);
+    $proposal->items()->create([
+        'medicine_name' => 'Obat Uji Menu',
+        'review_status' => ProposalItem::STATUS_PENDING,
+    ]);
+
+    $html = $this->actingAsAdmin()
+        ->get(route('proposals.index'))
+        ->assertOk()
+        ->assertSee('Export Batch Periode (XLSX)')
+        ->assertSee('Export per Principle')
+        ->assertSee('Filter &amp; Pencarian', false)
+        ->assertSee('aria-haspopup="menu"', false)
+        ->assertSee('role="tooltip"', false)
+        ->getContent();
+
+    expect($html)
+        ->toContain('x-data="actionMenu()"')
+        ->toContain('x-data="metricPopover()"')
+        ->toContain('x-data="navScrollFade()"');
+});

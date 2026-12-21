@@ -679,3 +679,34 @@ it('returns updated wa_summary in wa-status endpoint when marking and resetting'
             'wa_sent_not_submitted_percent' => 100,
         ]);
 });
+
+it('orders SIMRS sync first, collapsible schedule second, standalone WA summary third, and renders triple-dot action menus', function (): void {
+    FormularyPeriod::factory()->create([
+        'period_year' => 2026,
+        'open_month' => 11,
+        'open_starts_at' => '2026-11-01',
+        'open_ends_at' => '2026-11-30',
+        'is_open' => true,
+    ]);
+    Doctor::factory()->create(['name' => 'dr. Tata Letak', 'is_active' => true]);
+
+    $html = $this->actingAsAdmin()
+        ->get(route('management.index', ['year' => 2026]))
+        ->assertOk()
+        ->assertSee('aria-haspopup="menu"', false)
+        ->assertSee('role="tooltip"', false)
+        ->getContent();
+
+    $simrsPos = strpos($html, 'Sinkronisasi Data SIMRS');
+    $schedulePos = strpos($html, 'Jadwal Pembukaan Formulir');
+    $waSummaryPos = strpos($html, 'Sudah Menerima WA');
+    $doctorListPos = strpos($html, 'Pengelolaan Passcode Dokter');
+
+    expect($simrsPos)->not->toBeFalse()
+        ->and($schedulePos)->not->toBeFalse()
+        ->and($waSummaryPos)->not->toBeFalse()
+        ->and($doctorListPos)->not->toBeFalse()
+        ->and($simrsPos)->toBeLessThan($schedulePos)
+        ->and($schedulePos)->toBeLessThan($waSummaryPos)
+        ->and($waSummaryPos)->toBeLessThan($doctorListPos);
+});

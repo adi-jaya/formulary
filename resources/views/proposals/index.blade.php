@@ -1,127 +1,234 @@
 <x-layout :title="'Rekapitulasi Usulan Obat Formularium'" :activeTab="'recap'">
-    <div class="space-y-6" x-data="recapPage()">
+    @php
+        $tabMeta = match ($activeTab) {
+            'available' => ['label' => 'Sudah Tersedia di SIMRS', 'badge' => $countAvailable],
+            'unavailable' => ['label' => 'Belum Tersedia di SIMRS', 'badge' => $countUnavailable],
+            'consensus' => ['label' => 'Analitik Konsensus', 'badge' => ($consensusMetrics['consensus_medicines'] ?? 0) > 0 ? ($consensusMetrics['consensus_medicines'] . ' Konsensus') : null],
+            default => ['label' => 'Daftar Obat Keseluruhan', 'badge' => $countAll],
+        };
+        $activeFilterCount = collect([
+            $filters['period_year'] ?? null,
+            $filters['doctor'] ?? null,
+            $filters['principal'] ?? null,
+            $filters['review_status'] ?? null,
+            $filters['date_from'] ?? null,
+            $filters['date_to'] ?? null,
+            $filters['search'] ?? null,
+        ])->filter(fn ($v) => $v !== null && $v !== '')->count();
+    @endphp
+    <div class="space-y-4 sm:space-y-6" x-data="recapPage()">
 
-        <!-- Top Header & Action Controls -->
-        <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+        <!-- Top Header & Export Dropdown -->
+        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
             <div>
-                <h2 class="text-xl font-bold text-slate-900 tracking-tight flex items-center gap-2">
-                    <span class="w-2.5 h-6 bg-emerald-600 rounded-full inline-block"></span>
+                <h2 class="text-lg sm:text-xl font-bold text-slate-900 tracking-tight flex items-center gap-2">
+                    <span class="w-2.5 h-6 bg-emerald-600 rounded-full inline-block shrink-0"></span>
                     Rekapitulasi Usulan Obat Formularium
                 </h2>
-                <p class="text-xs text-slate-500 mt-1">
+                <p class="text-xs text-slate-500 mt-1 hidden sm:block">
                     Panel Admin / Tim Farmasi: telaah klinis, pemetaan harga SIMRS &amp; penawaran principle, serta analisis konsensus DPJP.
                 </p>
             </div>
 
-            <div class="flex items-center flex-wrap gap-2.5">
-                @if (Route::has('exports.batch.xlsx'))
-                    <a href="{{ route('exports.batch.xlsx', array_merge(request()->query(), ['scope' => $activeTab === 'available' ? 'available' : ($activeTab === 'unavailable' ? 'unavailable' : 'all')])) }}"
-                       class="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold shadow-xs transition-all">
+            @if (Route::has('exports.batch.xlsx') || Route::has('exports.principle'))
+                <div x-data="{ exportOpen: false }" @click.outside="exportOpen = false" @keydown.escape.window="exportOpen = false" class="relative self-start sm:self-auto">
+                    <button
+                        type="button"
+                        @click="exportOpen = !exportOpen"
+                        aria-haspopup="menu"
+                        :aria-expanded="exportOpen.toString()"
+                        class="inline-flex items-center justify-center gap-2 px-4 py-2 min-h-[38px] rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold shadow-xs transition-all cursor-pointer"
+                    >
                         <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
                         </svg>
-                        Export Batch Periode (XLSX)
-                    </a>
-                @endif
-
-                @if (Route::has('exports.principle'))
-                    <button type="button"
-                            @click="showPrincipleExportModal = true"
-                            class="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-white border border-slate-300 hover:border-emerald-500 hover:bg-emerald-50/50 text-slate-800 hover:text-emerald-900 text-xs font-semibold shadow-2xs transition-all cursor-pointer">
-                        <svg class="w-4 h-4 text-emerald-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4" />
+                        <span>Export</span>
+                        <svg class="w-3.5 h-3.5 transition-transform duration-150" :class="exportOpen ? 'rotate-180' : ''" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" />
                         </svg>
-                        Export per Principle
                     </button>
-                @endif
-            </div>
+
+                    <div
+                        x-show="exportOpen"
+                        x-cloak
+                        x-transition.opacity.duration.150ms
+                        role="menu"
+                        class="absolute left-0 sm:left-auto sm:right-0 mt-2 w-64 max-w-[calc(100vw-24px)] z-30 rounded-xl bg-white border border-slate-200 shadow-xl py-1.5 text-xs"
+                    >
+                        @if (Route::has('exports.batch.xlsx'))
+                            <a
+                                href="{{ route('exports.batch.xlsx', array_merge(request()->query(), ['scope' => $activeTab === 'available' ? 'available' : ($activeTab === 'unavailable' ? 'unavailable' : 'all')])) }}"
+                                @click="exportOpen = false"
+                                role="menuitem"
+                                class="flex items-start gap-2.5 px-3.5 py-2.5 hover:bg-emerald-50 text-slate-800 transition-colors"
+                            >
+                                <svg class="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                                </svg>
+                                <div>
+                                    <span class="font-semibold block">Export Batch Periode (XLSX)</span>
+                                    <span class="text-[11px] text-slate-500">Workbook 3 sheet sesuai filter aktif</span>
+                                </div>
+                            </a>
+                        @endif
+
+                        @if (Route::has('exports.principle'))
+                            <button
+                                type="button"
+                                @click="exportOpen = false; showPrincipleExportModal = true"
+                                role="menuitem"
+                                class="w-full text-left flex items-start gap-2.5 px-3.5 py-2.5 hover:bg-emerald-50 text-slate-800 transition-colors cursor-pointer"
+                            >
+                                <svg class="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4" />
+                                </svg>
+                                <div>
+                                    <span class="font-semibold block">Export per Principle</span>
+                                    <span class="text-[11px] text-slate-500">File vendor-safe per principle / ZIP</span>
+                                </div>
+                            </button>
+                        @endif
+                    </div>
+                </div>
+            @endif
         </div>
 
-        <!-- 4 Segmented Tab Navigation -->
-        <div class="flex items-center flex-wrap gap-1.5 p-1 bg-slate-100 rounded-xl w-fit border border-slate-200/80">
-            <a href="{{ route('proposals.index', array_merge(request()->except('page'), ['tab' => 'items'])) }}"
-               class="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-semibold transition-all {{ $activeTab === 'items' ? 'bg-white text-emerald-800 shadow-2xs font-bold' : 'text-slate-600 hover:text-slate-900' }}">
-                <span>Daftar Obat Keseluruhan</span>
-                <span class="px-1.5 py-0.5 rounded-full text-[10px] {{ $activeTab === 'items' ? 'bg-emerald-50 text-emerald-800 font-bold' : 'bg-slate-200 text-slate-700' }}">{{ $countAll }}</span>
-            </a>
-
-            <a href="{{ route('proposals.index', array_merge(request()->except('page'), ['tab' => 'available'])) }}"
-               class="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-semibold transition-all {{ $activeTab === 'available' ? 'bg-white text-emerald-800 shadow-2xs font-bold' : 'text-slate-600 hover:text-slate-900' }}">
-                <span>Sudah Tersedia di SIMRS</span>
-                <span class="px-1.5 py-0.5 rounded-full text-[10px] {{ $activeTab === 'available' ? 'bg-emerald-50 text-emerald-800 font-bold' : 'bg-slate-200 text-slate-700' }}">{{ $countAvailable }}</span>
-            </a>
-
-            <a href="{{ route('proposals.index', array_merge(request()->except('page'), ['tab' => 'unavailable'])) }}"
-               class="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-semibold transition-all {{ $activeTab === 'unavailable' ? 'bg-white text-emerald-800 shadow-2xs font-bold' : 'text-slate-600 hover:text-slate-900' }}">
-                <span>Belum Tersedia di SIMRS</span>
-                <span class="px-1.5 py-0.5 rounded-full text-[10px] {{ $activeTab === 'unavailable' ? 'bg-emerald-50 text-emerald-800 font-bold' : 'bg-slate-200 text-slate-700' }}">{{ $countUnavailable }}</span>
-            </a>
-
-            <a href="{{ route('proposals.index', array_merge(request()->except('page'), ['tab' => 'consensus'])) }}"
-               class="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-semibold transition-all {{ $activeTab === 'consensus' ? 'bg-white text-emerald-800 shadow-2xs font-bold' : 'text-slate-600 hover:text-slate-900' }}">
-                <span>Analitik Konsensus</span>
-                @if (($consensusMetrics['consensus_medicines'] ?? 0) > 0)
-                    <span class="px-1.5 py-0.5 rounded-full text-[10px] bg-emerald-100 text-emerald-800 font-bold">
-                        {{ $consensusMetrics['consensus_medicines'] }} Konsensus
+        <!-- 4 Segmented Tab Navigation (Collapsible) -->
+        <div class="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-2.5 sm:p-3">
+            <button
+                type="button"
+                @click="tabsOpen = !tabsOpen"
+                :aria-expanded="tabsOpen.toString()"
+                class="w-full flex items-center justify-between gap-2 px-1.5 py-1 text-left cursor-pointer"
+            >
+                <div class="flex items-center gap-2 min-w-0">
+                    <span class="text-[11px] font-semibold uppercase tracking-wider text-slate-500 shrink-0">Tampilan:</span>
+                    <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-50 text-emerald-800 border border-emerald-200 truncate">
+                        <span class="truncate">{{ $tabMeta['label'] }}</span>
+                        @if ($tabMeta['badge'] !== null)
+                            <span class="px-1.5 py-0.2 rounded-full text-[10px] bg-emerald-700 text-white font-bold shrink-0">{{ $tabMeta['badge'] }}</span>
+                        @endif
                     </span>
-                @endif
-            </a>
+                </div>
+                <span class="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-500 shrink-0">
+                    <span class="hidden sm:inline" x-text="tabsOpen ? 'Sembunyikan' : 'Ganti Tab'"></span>
+                    <svg class="w-4 h-4 transition-transform duration-200" :class="tabsOpen ? 'rotate-180 text-emerald-700' : ''" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" />
+                    </svg>
+                </span>
+            </button>
+
+            <div x-show="tabsOpen" x-cloak class="pt-2.5 mt-2 border-t border-slate-100">
+                <div class="grid grid-cols-1 sm:flex sm:items-center sm:flex-wrap gap-1.5 p-1 bg-slate-100 rounded-xl sm:w-fit border border-slate-200/80">
+                    <a href="{{ route('proposals.index', array_merge(request()->except('page'), ['tab' => 'items'])) }}"
+                       class="inline-flex items-center justify-between sm:justify-start gap-2 px-3.5 py-2 min-h-[38px] rounded-lg text-xs font-semibold transition-all {{ $activeTab === 'items' ? 'bg-white text-emerald-800 shadow-2xs font-bold' : 'text-slate-600 hover:text-slate-900' }}">
+                        <span>Daftar Obat Keseluruhan</span>
+                        <span class="px-1.5 py-0.5 rounded-full text-[10px] {{ $activeTab === 'items' ? 'bg-emerald-50 text-emerald-800 font-bold' : 'bg-slate-200 text-slate-700' }}">{{ $countAll }}</span>
+                    </a>
+
+                    <a href="{{ route('proposals.index', array_merge(request()->except('page'), ['tab' => 'available'])) }}"
+                       class="inline-flex items-center justify-between sm:justify-start gap-2 px-3.5 py-2 min-h-[38px] rounded-lg text-xs font-semibold transition-all {{ $activeTab === 'available' ? 'bg-white text-emerald-800 shadow-2xs font-bold' : 'text-slate-600 hover:text-slate-900' }}">
+                        <span>Sudah Tersedia di SIMRS</span>
+                        <span class="px-1.5 py-0.5 rounded-full text-[10px] {{ $activeTab === 'available' ? 'bg-emerald-50 text-emerald-800 font-bold' : 'bg-slate-200 text-slate-700' }}">{{ $countAvailable }}</span>
+                    </a>
+
+                    <a href="{{ route('proposals.index', array_merge(request()->except('page'), ['tab' => 'unavailable'])) }}"
+                       class="inline-flex items-center justify-between sm:justify-start gap-2 px-3.5 py-2 min-h-[38px] rounded-lg text-xs font-semibold transition-all {{ $activeTab === 'unavailable' ? 'bg-white text-emerald-800 shadow-2xs font-bold' : 'text-slate-600 hover:text-slate-900' }}">
+                        <span>Belum Tersedia di SIMRS</span>
+                        <span class="px-1.5 py-0.5 rounded-full text-[10px] {{ $activeTab === 'unavailable' ? 'bg-emerald-50 text-emerald-800 font-bold' : 'bg-slate-200 text-slate-700' }}">{{ $countUnavailable }}</span>
+                    </a>
+
+                    <a href="{{ route('proposals.index', array_merge(request()->except('page'), ['tab' => 'consensus'])) }}"
+                       class="inline-flex items-center justify-between sm:justify-start gap-2 px-3.5 py-2 min-h-[38px] rounded-lg text-xs font-semibold transition-all {{ $activeTab === 'consensus' ? 'bg-white text-emerald-800 shadow-2xs font-bold' : 'text-slate-600 hover:text-slate-900' }}">
+                        <span>Analitik Konsensus</span>
+                        @if (($consensusMetrics['consensus_medicines'] ?? 0) > 0)
+                            <span class="px-1.5 py-0.5 rounded-full text-[10px] bg-emerald-100 text-emerald-800 font-bold">
+                                {{ $consensusMetrics['consensus_medicines'] }} Konsensus
+                            </span>
+                        @endif
+                    </a>
+                </div>
+            </div>
         </div>
 
         @if ($activeTab === 'consensus')
             @include('proposals.partials.consensus-tab')
         @else
-        <!-- 3 Summary Metrics Cards -->
-        <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            <div class="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-xs">
-                <div class="flex items-center justify-between">
-                    <div>
-                        <p class="text-xs font-semibold uppercase tracking-wider text-slate-500">Total Obat Diusulkan</p>
-                        <p class="text-2xl font-bold text-slate-900 mt-1">{{ number_format($totalItems, 0, ',', '.') }}</p>
-                    </div>
-                    <div class="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center font-bold">
-                        <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10" />
-                        </svg>
-                    </div>
-                </div>
-                <p class="text-[11px] text-slate-400 mt-2">Sesuai filter periode &amp; pencarian aktif</p>
-            </div>
+        <!-- 3 Summary Metrics Cards (1 Baris Semua Ukuran) -->
+        <div class="grid grid-cols-3 gap-2 sm:gap-4">
+            <x-metric-card
+                title="Total Obat Diusulkan"
+                subtitle="Sesuai filter periode & pencarian aktif"
+                :value="number_format($totalItems, 0, ',', '.')"
+                tone="emerald"
+            >
+                <x-slot:icon>
+                    <svg class="w-4 h-4 sm:w-5 sm:h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10" />
+                    </svg>
+                </x-slot:icon>
+            </x-metric-card>
 
-            <div class="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-xs">
-                <div class="flex items-center justify-between">
-                    <div>
-                        <p class="text-xs font-semibold uppercase tracking-wider text-slate-500">Dokter Berpartisipasi</p>
-                        <p class="text-2xl font-bold text-emerald-700 mt-1">{{ number_format($totalDoctors, 0, ',', '.') }}</p>
-                    </div>
-                    <div class="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center font-bold">
-                        <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
-                        </svg>
-                    </div>
-                </div>
-                <p class="text-[11px] text-slate-400 mt-2">Dokter spesialis dan dokter umum aktif</p>
-            </div>
+            <x-metric-card
+                title="Dokter Berpartisipasi"
+                subtitle="Dokter spesialis dan dokter umum aktif"
+                :value="number_format($totalDoctors, 0, ',', '.')"
+                tone="emerald"
+            >
+                <x-slot:icon>
+                    <svg class="w-4 h-4 sm:w-5 sm:h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
+                    </svg>
+                </x-slot:icon>
+            </x-metric-card>
 
-            <div class="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-xs">
-                <div class="flex items-center justify-between">
-                    <div>
-                        <p class="text-xs font-semibold uppercase tracking-wider text-slate-500">Pengiriman Formulir</p>
-                        <p class="text-2xl font-bold text-slate-900 mt-1">{{ number_format($totalProposals, 0, ',', '.') }}</p>
-                    </div>
-                    <div class="w-10 h-10 rounded-xl bg-slate-100 text-slate-600 flex items-center justify-center font-bold">
-                        <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
-                        </svg>
-                    </div>
-                </div>
-                <p class="text-[11px] text-slate-400 mt-2">Sesi pengajuan formulir terdaftar</p>
-            </div>
+            <x-metric-card
+                title="Pengiriman Formulir"
+                subtitle="Sesi pengajuan formulir terdaftar"
+                :value="number_format($totalProposals, 0, ',', '.')"
+                tone="slate"
+            >
+                <x-slot:icon>
+                    <svg class="w-4 h-4 sm:w-5 sm:h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                    </svg>
+                </x-slot:icon>
+            </x-metric-card>
         </div>
 
-        <!-- Filter Bar Card -->
-        <div class="relative z-20 bg-white rounded-2xl border border-slate-200/80 shadow-xs p-5">
-            <form method="GET" action="{{ route('proposals.index') }}" class="space-y-4">
+        <!-- Filter Bar Card (Collapsible) -->
+        <div class="relative z-20 bg-white rounded-2xl border border-slate-200/80 shadow-xs p-3.5 sm:p-5">
+            <div class="flex items-center justify-between gap-2">
+                <button
+                    type="button"
+                    @click="filterOpen = !filterOpen"
+                    :aria-expanded="filterOpen.toString()"
+                    class="flex-1 flex items-center justify-between gap-2 text-left cursor-pointer"
+                >
+                    <div class="flex items-center gap-2 min-w-0">
+                        <svg class="w-4 h-4 text-emerald-700 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 4a1 1 0 011-1h16a1 1 0 011 1v2.586a1 1 0 01-.293.707l-6.414 6.414a1 1 0 00-.293.707V17l-4 4v-6.586a1 1 0 00-.293-.707L3.293 7.293A1 1 0 013 6.586V4z" />
+                        </svg>
+                        <span class="text-xs font-bold text-slate-800">Filter &amp; Pencarian</span>
+                        @if ($activeFilterCount > 0)
+                            <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
+                                {{ $activeFilterCount }} aktif
+                            </span>
+                        @endif
+                    </div>
+                    <svg class="w-4 h-4 text-slate-500 transition-transform duration-200 shrink-0" :class="filterOpen ? 'rotate-180 text-emerald-700' : ''" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" />
+                    </svg>
+                </button>
+                @if ($activeFilterCount > 0)
+                    <a href="{{ route('proposals.index', ['tab' => $activeTab]) }}"
+                       class="px-2.5 py-1 rounded-lg text-[11px] font-semibold text-rose-700 hover:bg-rose-50 shrink-0">
+                        Reset
+                    </a>
+                @endif
+            </div>
+
+            <form x-show="filterOpen" x-cloak method="GET" action="{{ route('proposals.index') }}" class="space-y-4 pt-4 mt-3 border-t border-slate-100">
                 <input type="hidden" name="tab" value="{{ $activeTab }}">
                 @if (!empty($filters['period_year']))
                     <input type="hidden" name="period_year" value="{{ $filters['period_year'] }}">
@@ -135,12 +242,12 @@
                 <div class="flex items-center flex-wrap gap-1.5 pb-2 border-b border-slate-100 text-xs">
                     <span class="font-semibold text-slate-500 mr-1.5">Tahun Periode:</span>
                     <a href="{{ route('proposals.index', array_merge(request()->except('period_year', 'page'), ['period_year' => ''])) }}"
-                       class="px-3 py-1 rounded-full font-medium transition-colors {{ empty($filters['period_year']) ? 'bg-emerald-700 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200' }}">
+                       class="px-3 py-1.5 rounded-full font-medium transition-colors {{ empty($filters['period_year']) ? 'bg-emerald-700 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200' }}">
                         Semua Tahun
                     </a>
                     @foreach ($availableYears as $year)
                         <a href="{{ route('proposals.index', array_merge(request()->except('period_year', 'page'), ['period_year' => $year])) }}"
-                           class="px-3 py-1 rounded-full font-medium transition-colors {{ ($filters['period_year'] ?? null) == $year ? 'bg-emerald-700 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200' }}">
+                           class="px-3 py-1.5 rounded-full font-medium transition-colors {{ ($filters['period_year'] ?? null) == $year ? 'bg-emerald-700 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200' }}">
                             {{ $year }}
                         </a>
                     @endforeach
@@ -188,7 +295,7 @@
                                name="search"
                                value="{{ $filters['search'] ?? '' }}"
                                placeholder="Cari nama obat, bahan aktif, dokter, atau principle..."
-                               class="w-full rounded-xl border border-slate-300 bg-white pl-9 pr-3 py-2 text-xs text-slate-800 placeholder-slate-400 focus:border-emerald-600 focus:ring-1 focus:ring-emerald-500 focus:outline-hidden">
+                               class="w-full h-[38px] rounded-xl border border-slate-300 bg-white pl-9 pr-3 py-2 text-xs text-slate-800 placeholder-slate-400 focus:border-emerald-600 focus:ring-1 focus:ring-emerald-500 focus:outline-hidden">
                         <div class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
                             <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
@@ -198,11 +305,11 @@
 
                     <div class="flex items-center gap-2 w-full sm:w-auto justify-end">
                         <a href="{{ route('proposals.index', ['tab' => $activeTab]) }}"
-                           class="px-3.5 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-100 transition-colors">
+                           class="inline-flex items-center justify-center h-[38px] px-3.5 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-100 transition-colors">
                             Reset
                         </a>
                         <button type="submit"
-                                class="px-5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold shadow-xs transition-colors cursor-pointer">
+                                class="inline-flex items-center justify-center h-[38px] px-5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold shadow-xs transition-colors cursor-pointer">
                             Terapkan Filter
                         </button>
                     </div>
@@ -230,7 +337,7 @@
                             <th scope="col" class="py-3 px-3 min-w-[180px]">Alasan Klinis</th>
                             <x-table-sort-header column="status" label="Status" :current-sort-by="$sortBy" :current-sort-dir="$sortDir" />
                             <th scope="col" class="py-3 px-3 min-w-[180px]">Catatan KFT</th>
-                            <th scope="col" class="sticky right-0 z-20 bg-slate-50 py-3 px-3 text-right whitespace-nowrap shadow-[-1px_0_0_0_#e2e8f0,-6px_0_12px_-4px_rgba(15,23,42,0.06)]">Aksi</th>
+                            <th scope="col" class="sticky right-0 z-20 bg-slate-50 py-3 px-2 w-14 text-center whitespace-nowrap shadow-[-1px_0_0_0_#e2e8f0,-6px_0_12px_-4px_rgba(15,23,42,0.06)]">Aksi</th>
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-slate-100">
@@ -364,44 +471,63 @@
                                         </div>
                                     @endif
                                 </td>
-                                <td class="sticky right-0 z-10 bg-white group-hover:bg-slate-50 transition-colors py-3 px-3 text-right whitespace-nowrap shadow-[-1px_0_0_0_#e2e8f0,-6px_0_12px_-4px_rgba(15,23,42,0.06)]">
-                                    <div class="inline-flex items-center gap-1">
-                                        <button type="button"
-                                                @click="openReviewModal(@js([
-                                                    'id' => $item->id,
-                                                    'medicine_name' => $item->medicine_name,
-                                                    'active_ingredient' => $item->active_ingredient,
-                                                    'principal_name' => $item->principal_name,
-                                                    'doctor_name' => $item->doctor_name,
-                                                    'review_status' => $status,
-                                                    'review_notes' => $item->review_notes ?? '',
-                                                    'vendor_notes' => $item->vendor_notes ?? '',
-                                                    'apol_price' => $item->apol_price !== null ? (float) $item->apol_price : '',
-                                                    'principle_offer_price' => $item->principle_offer_price !== null ? (float) $item->principle_offer_price : '',
-                                                    'principal_offer' => $principalOfferInfo,
-                                                    'principal_detail_url' => $principalDetailUrl,
-                                                ]))"
-                                                class="px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-[11px] font-semibold cursor-pointer">
-                                            Telaah
+                                <td class="sticky right-0 z-10 bg-white group-hover:bg-slate-50 transition-colors py-2.5 px-2 text-center whitespace-nowrap shadow-[-1px_0_0_0_#e2e8f0,-6px_0_12px_-4px_rgba(15,23,42,0.06)]">
+                                    <x-action-menu :label="'Aksi untuk ' . $item->medicine_name" width-class="w-44">
+                                        <button
+                                            type="button"
+                                            role="menuitem"
+                                            @click="close(); openReviewModal(@js([
+                                                'id' => $item->id,
+                                                'medicine_name' => $item->medicine_name,
+                                                'active_ingredient' => $item->active_ingredient,
+                                                'principal_name' => $item->principal_name,
+                                                'doctor_name' => $item->doctor_name,
+                                                'review_status' => $status,
+                                                'review_notes' => $item->review_notes ?? '',
+                                                'vendor_notes' => $item->vendor_notes ?? '',
+                                                'apol_price' => $item->apol_price !== null ? (float) $item->apol_price : '',
+                                                'principle_offer_price' => $item->principle_offer_price !== null ? (float) $item->principle_offer_price : '',
+                                                'principal_offer' => $principalOfferInfo,
+                                                'principal_detail_url' => $principalDetailUrl,
+                                            ]))"
+                                            class="w-full flex items-center gap-2 px-3.5 py-2 text-left text-xs font-semibold text-emerald-800 hover:bg-emerald-50 cursor-pointer"
+                                        >
+                                            <svg class="w-4 h-4 text-emerald-600 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4" />
+                                            </svg>
+                                            <span>Telaah</span>
                                         </button>
-                                        <button type="button"
-                                                @click="openEditModal(@js([
-                                                    'id' => $item->id,
-                                                    'medicine_name' => $item->medicine_name,
-                                                    'sik2_medicine_code' => $item->sik2_medicine_code ?? '',
-                                                    'active_ingredient' => $item->active_ingredient ?? '',
-                                                    'principal_name' => $item->principal_name ?? '',
-                                                    'clinical_justification' => $item->clinical_justification ?? '',
-                                                ]))"
-                                                class="px-2 py-1 rounded-lg bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 text-[11px] font-semibold cursor-pointer">
-                                            Edit
+                                        <button
+                                            type="button"
+                                            role="menuitem"
+                                            @click="close(); openEditModal(@js([
+                                                'id' => $item->id,
+                                                'medicine_name' => $item->medicine_name,
+                                                'sik2_medicine_code' => $item->sik2_medicine_code ?? '',
+                                                'active_ingredient' => $item->active_ingredient ?? '',
+                                                'principal_name' => $item->principal_name ?? '',
+                                                'clinical_justification' => $item->clinical_justification ?? '',
+                                            ]))"
+                                            class="w-full flex items-center gap-2 px-3.5 py-2 text-left text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                                        >
+                                            <svg class="w-4 h-4 text-slate-500 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
+                                            </svg>
+                                            <span>Edit</span>
                                         </button>
-                                        <button type="button"
-                                                @click="deleteItem({{ $item->id }}, @js($item->medicine_name))"
-                                                class="px-2 py-1 rounded-lg bg-white hover:bg-rose-50 text-rose-700 border border-rose-200 text-[11px] font-semibold cursor-pointer">
-                                            Hapus
+                                        <div class="my-1 border-t border-slate-100"></div>
+                                        <button
+                                            type="button"
+                                            role="menuitem"
+                                            @click="close(); deleteItem({{ $item->id }}, @js($item->medicine_name))"
+                                            class="w-full flex items-center gap-2 px-3.5 py-2 text-left text-xs font-semibold text-rose-700 hover:bg-rose-50 cursor-pointer"
+                                        >
+                                            <svg class="w-4 h-4 text-rose-600 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                                            </svg>
+                                            <span>Hapus</span>
                                         </button>
-                                    </div>
+                                    </x-action-menu>
                                 </td>
                             </tr>
                         @empty
@@ -678,6 +804,9 @@
     <script>
         function recapPage() {
             return {
+                tabsOpen: window.innerWidth >= 768,
+                filterOpen: window.innerWidth >= 768,
+                consensusFilterOpen: window.innerWidth >= 768,
                 showPrincipleExportModal: false,
 
                 showReviewModal: false,

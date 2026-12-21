@@ -67,37 +67,70 @@
             </div>
         @endif
 
-        <!-- Card 1: Pengaturan Jadwal & Visibilitas Portal Principle -->
-        <section class="bg-white rounded-2xl shadow-xs border border-slate-200 p-5 sm:p-6 space-y-5">
-            <div class="flex flex-wrap items-start justify-between gap-3">
+        <!-- Card 1: Pengaturan Jadwal & Visibilitas Portal Principle (Collapsible) -->
+        <section class="bg-white rounded-2xl shadow-xs border border-slate-200 overflow-hidden">
+            <div class="p-5 sm:p-6 space-y-5">
+                <!-- Judul + Deskripsi -->
                 <div>
-                    <h2 class="text-base font-bold text-slate-900">Pengaturan Portal Penawaran Principle</h2>
-                    <p class="text-xs text-slate-500 mt-0.5">
-                        Atur jadwal pembukaan, cakupan status obat usulan, dan visibilitas harga acuan bagi Principle.
+                    <h2 class="text-base sm:text-lg font-bold text-slate-900">Pengaturan Portal Penawaran Principle</h2>
+                    <p class="text-sm text-slate-500 mt-1.5 leading-relaxed">
+                        Atur jadwal pembukaan, cakupan status obat usulan, visibilitas harga acuan, serta distribusi massal magic link.
                     </p>
                 </div>
 
-                <span
+                <!-- Banner Status -->
+                <div
                     :class="liveStatusBadgeClass()"
-                    class="inline-flex items-center px-3 py-1 rounded-full text-xs font-semibold border transition-colors"
+                    class="w-full rounded-xl px-4 py-3 text-sm font-medium border transition-colors leading-snug"
                     x-text="liveStatusLabel"
-                ></span>
+                ></div>
+
+                <!-- Baris Kontrol Ringkas: Tahun & Status Portal Principle -->
+                <div class="space-y-4">
+                    <div class="flex items-center justify-between gap-4">
+                        <label for="po_period_year" class="text-sm font-medium text-slate-800 whitespace-nowrap">Tahun :</label>
+                        <select
+                            id="po_period_year"
+                            onchange="window.location.href = '{{ route('principle-offers.index') }}?year=' + this.value"
+                            class="min-w-[104px] rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm font-semibold text-slate-800 focus:border-emerald-600 focus:ring-2 focus:ring-emerald-500/20 outline-none cursor-pointer"
+                        >
+                            @foreach ($availableYears as $yearOption)
+                                <option value="{{ $yearOption }}" @selected($selectedYear === $yearOption)>{{ $yearOption }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+
+                    <div class="flex items-center justify-between gap-4">
+                        <span class="text-sm font-medium text-slate-800">Status Portal Principle</span>
+                        <div class="flex items-center gap-3 shrink-0">
+                            <span
+                                class="text-sm font-medium transition-colors"
+                                :class="isOpen ? 'text-emerald-700' : 'text-slate-600'"
+                                x-text="isOpen ? 'Dibuka' : 'Ditutup'"
+                            ></span>
+                            <button
+                                type="button"
+                                role="switch"
+                                aria-label="Status Portal Principle Dibuka"
+                                :aria-checked="isOpen.toString()"
+                                :disabled="isSavingPeriod"
+                                @click="togglePortalOpen()"
+                                :class="isOpen ? 'bg-emerald-600' : 'bg-slate-300'"
+                                class="relative inline-flex h-7 w-12 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-emerald-600 focus:ring-offset-2 disabled:opacity-60 disabled:cursor-wait"
+                            >
+                                <span
+                                    aria-hidden="true"
+                                    :class="isOpen ? 'translate-x-5' : 'translate-x-0'"
+                                    class="pointer-events-none inline-block h-6 w-6 transform rounded-full bg-white shadow-sm ring-0 transition duration-200 ease-in-out"
+                                ></span>
+                            </button>
+                        </div>
+                    </div>
+                </div>
             </div>
 
-            <div class="space-y-4">
-                <div>
-                    <label for="po_period_year" class="block text-xs font-semibold text-slate-700 mb-1">Tahun Formularium</label>
-                    <select
-                        id="po_period_year"
-                        onchange="window.location.href = '{{ route('principle-offers.index') }}?year=' + this.value"
-                        class="w-full sm:w-56 rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 focus:border-emerald-600 focus:ring-2 focus:ring-emerald-500/20 outline-none"
-                    >
-                        @foreach ($availableYears as $yearOption)
-                            <option value="{{ $yearOption }}" @selected($selectedYear === $yearOption)>{{ $yearOption }}</option>
-                        @endforeach
-                    </select>
-                </div>
-
+            <!-- Body Accordion Pengaturan -->
+            <div x-show="settingsOpen" x-cloak class="px-5 pb-5 sm:px-6 sm:pb-6 pt-5 border-t border-slate-100 space-y-4">
                 <form method="POST" action="{{ route('principle-offers.period-settings.update') }}" class="space-y-4">
                     @csrf
                     @method('PUT')
@@ -197,34 +230,22 @@
                     </div>
                 </form>
 
-                <div class="flex items-center justify-between gap-4 rounded-xl bg-slate-50 border border-slate-200 px-4 py-3">
+                <!-- Sub-bagian Setup Periode: Generate Massal Magic Link -->
+                <div class="pt-4 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
                     <div>
-                        <p class="text-sm font-semibold text-slate-800">Status Portal Principle Dibuka</p>
-                        <p class="text-xs text-slate-500">Aktifkan agar Principle dapat mengakses tautan dan mengisi penawaran pada rentang tanggal pembukaan.</p>
+                        <p class="text-xs font-bold text-slate-800">Setup Tautan Periode {{ $selectedYear }}</p>
+                        <p class="text-[11px] text-slate-500">Buat tautan unik (Magic Link) secara otomatis untuk semua Principle yang belum memilikinya.</p>
                     </div>
-                    <div class="flex items-center gap-3 shrink-0">
-                        <span
-                            class="text-xs font-semibold transition-colors"
-                            :class="isOpen ? 'text-emerald-700' : 'text-slate-500'"
-                            x-text="isOpen ? 'Dibuka' : 'Ditutup'"
-                        ></span>
+                    <form method="POST" action="{{ route('principle-offers.invitations.generate-all') }}">
+                        @csrf
+                        <input type="hidden" name="period_year" value="{{ $selectedYear }}">
                         <button
-                            type="button"
-                            role="switch"
-                            aria-label="Status Portal Principle Dibuka"
-                            :aria-checked="isOpen.toString()"
-                            :disabled="isSavingPeriod"
-                            @click="togglePortalOpen()"
-                            :class="isOpen ? 'bg-emerald-600' : 'bg-slate-300'"
-                            class="relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-emerald-600 focus:ring-offset-2 disabled:opacity-60 disabled:cursor-wait"
+                            type="submit"
+                            class="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs sm:text-sm font-semibold shadow-xs transition cursor-pointer"
                         >
-                            <span
-                                aria-hidden="true"
-                                :class="isOpen ? 'translate-x-5' : 'translate-x-0'"
-                                class="pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-sm ring-0 transition duration-200 ease-in-out"
-                            ></span>
+                            Buat Magic Link untuk Semua Principle
                         </button>
-                    </div>
+                    </form>
                 </div>
 
                 <div class="flex items-center justify-between pt-1">
@@ -240,63 +261,103 @@
                     </span>
                 </div>
             </div>
+
+            <!-- Footer Bar Show More / Show Less -->
+            <button
+                type="button"
+                @click="settingsOpen = !settingsOpen"
+                :aria-expanded="settingsOpen.toString()"
+                aria-label="Buka atau tutup pengaturan portal Principle"
+                class="w-full px-5 py-3.5 sm:px-6 border-t border-slate-200 flex items-center justify-between text-sm font-medium text-slate-800 hover:bg-slate-50 transition cursor-pointer"
+            >
+                <span x-text="settingsOpen ? 'Show less' : 'Show more'"></span>
+                <svg class="w-4 h-4 text-slate-600 transition-transform duration-200" :class="settingsOpen ? 'rotate-180 text-emerald-700' : ''" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" />
+                </svg>
+            </button>
         </section>
 
-        <!-- Card 2: Ringkasan Progres Penawaran -->
-        <section class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-            <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs">
-                <p class="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Total Principle Periode</p>
-                <p class="text-2xl font-bold text-slate-900 mt-1">{{ $summary['total_principals'] }}</p>
-            </div>
-            <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs">
-                <p class="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Undangan WA Terkirim</p>
-                <p class="text-2xl font-bold text-emerald-700 mt-1">{{ $summary['wa_sent_count'] }}</p>
-            </div>
-            <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs">
-                <p class="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Draft / Final</p>
-                <p class="text-2xl font-bold text-sky-700 mt-1">{{ $summary['draft_count'] }} / {{ $summary['finalized_count'] }}</p>
-            </div>
-            <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs">
-                <p class="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Siap Diterapkan ke Rekap</p>
-                <p class="text-2xl font-bold text-amber-600 mt-1">{{ $summary['unapplied_offers_count'] }}</p>
-            </div>
+        <!-- Card 2: Ringkasan Progres Penawaran (1 Baris Minimalis + Ikon + Popover) -->
+        <section class="grid grid-cols-4 gap-2 sm:gap-3">
+            <x-metric-card
+                title="Total Principle Periode"
+                :subtitle="'Jumlah principle dengan usulan obat pada periode ' . $selectedYear"
+                :value="$summary['total_principals']"
+                variant="minimal"
+                tone="slate"
+            >
+                <x-slot:icon>
+                    <svg class="w-4 h-4 sm:w-5 sm:h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4" />
+                    </svg>
+                </x-slot:icon>
+            </x-metric-card>
+
+            <x-metric-card
+                title="Undangan WA Terkirim"
+                subtitle="Principle yang sudah ditandai menerima undangan WhatsApp"
+                :value="$summary['wa_sent_count']"
+                variant="minimal"
+                tone="emerald"
+            >
+                <x-slot:icon>
+                    <svg class="w-4 h-4 sm:w-5 sm:h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" />
+                    </svg>
+                </x-slot:icon>
+            </x-metric-card>
+
+            <x-metric-card
+                title="Draft / Final"
+                subtitle="Perbandingan principle berstatus Draft dan Final penawaran"
+                :value="$summary['draft_count'] . '/' . $summary['finalized_count']"
+                variant="minimal"
+                tone="sky"
+            >
+                <x-slot:icon>
+                    <svg class="w-4 h-4 sm:w-5 sm:h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+                    </svg>
+                </x-slot:icon>
+            </x-metric-card>
+
+            <x-metric-card
+                title="Siap Diterapkan ke Rekap"
+                subtitle="Penawaran harga baru yang siap diterapkan ke tabel rekapitulasi"
+                :value="$summary['unapplied_offers_count']"
+                variant="minimal"
+                tone="amber"
+            >
+                <x-slot:icon>
+                    <svg class="w-4 h-4 sm:w-5 sm:h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 7h.01M7 3h5c.512 0 1.024.195 1.414.586l7 7a2 2 0 010 2.828l-7 7a2 2 0 01-2.828 0l-7-7A1.994 1.994 0 013 12V7a4 4 0 014-4z" />
+                    </svg>
+                </x-slot:icon>
+            </x-metric-card>
         </section>
 
         <!-- Card 3: Daftar Principle & Distribusi Magic Link -->
         <section class="bg-white rounded-2xl shadow-xs border border-slate-200 overflow-hidden">
-            <div class="p-5 sm:p-6 border-b border-slate-200 space-y-4">
-                <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-                    <div>
-                        <h2 class="text-base font-bold text-slate-900">Daftar Principle &amp; Distribusi Magic Link — {{ $selectedYear }}</h2>
-                        <p class="text-xs text-slate-500 mt-0.5">
-                            Buat tautan unik per Principle, kelola kontak PIC, kirim undangan WhatsApp, dan tinjau penawaran masuk.
-                        </p>
-                    </div>
-
-                    <form method="POST" action="{{ route('principle-offers.invitations.generate-all') }}">
-                        @csrf
-                        <input type="hidden" name="period_year" value="{{ $selectedYear }}">
-                        <button
-                            type="submit"
-                            class="px-4 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-semibold shadow-xs transition cursor-pointer whitespace-nowrap"
-                        >
-                            Buat Magic Link untuk Semua Principle
-                        </button>
-                    </form>
+            <div class="p-4 sm:p-6 border-b border-slate-200 space-y-4">
+                <div>
+                    <h2 class="text-base font-bold text-slate-900">Daftar Principle &amp; Distribusi Magic Link — {{ $selectedYear }}</h2>
+                    <p class="text-xs text-slate-500 mt-0.5">
+                        Kelola kontak PIC, kirim undangan WhatsApp, pantau status penawaran, dan terapkan harga ke rekapitulasi.
+                    </p>
                 </div>
 
-                <form method="GET" action="{{ route('principle-offers.index') }}" class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <form method="GET" action="{{ route('principle-offers.index') }}" class="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
                     <input type="hidden" name="year" value="{{ $selectedYear }}">
                     <input
                         type="text"
                         name="search"
                         value="{{ $filters['search'] }}"
                         placeholder="Cari nama Principle atau PIC..."
-                        class="rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-800 focus:border-emerald-600 outline-none"
+                        class="sm:col-span-5 h-[38px] rounded-xl border border-slate-300 px-3 py-2 text-xs sm:text-sm text-slate-800 focus:border-emerald-600 outline-none"
                     >
                     <select
                         name="status"
-                        class="rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 focus:border-emerald-600 outline-none"
+                        class="sm:col-span-4 h-[38px] rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs sm:text-sm text-slate-800 focus:border-emerald-600 outline-none"
                     >
                         <option value="all" @selected($filters['status'] === 'all')>Semua Status</option>
                         <option value="no_link" @selected($filters['status'] === 'no_link')>Belum Ada Link</option>
@@ -306,12 +367,12 @@
                         <option value="finalized" @selected($filters['status'] === 'finalized')>Final</option>
                         <option value="needs_apply" @selected($filters['status'] === 'needs_apply')>Siap Diterapkan</option>
                     </select>
-                    <div class="flex items-center gap-2">
-                        <button type="submit" class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-900 text-white text-sm font-semibold cursor-pointer">
+                    <div class="sm:col-span-3 flex items-center gap-2">
+                        <button type="submit" class="flex-1 sm:flex-none h-[38px] px-4 rounded-xl bg-slate-800 hover:bg-slate-900 text-white text-xs sm:text-sm font-semibold cursor-pointer">
                             Filter
                         </button>
                         @if ($filters['search'] !== '' || $filters['status'] !== 'all')
-                            <a href="{{ route('principle-offers.index', ['year' => $selectedYear]) }}" class="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-medium">
+                            <a href="{{ route('principle-offers.index', ['year' => $selectedYear]) }}" class="inline-flex items-center justify-center h-[38px] px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs sm:text-sm font-medium">
                                 Reset
                             </a>
                         @endif
@@ -326,8 +387,7 @@
                             <th class="py-3 px-4">Principle</th>
                             <th class="py-3 px-4">Kontak PIC / WA</th>
                             <th class="py-3 px-4">Status &amp; Progres</th>
-                            <th class="py-3 px-4">Distribusi Magic Link &amp; WA</th>
-                            <th class="py-3 px-4 text-right">Aksi</th>
+                            <th class="sticky right-0 z-20 bg-slate-50 py-3 px-2 w-14 text-center whitespace-nowrap shadow-[-1px_0_0_0_#e2e8f0,-6px_0_12px_-4px_rgba(15,23,42,0.06)]">Aksi</th>
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-slate-100">
@@ -336,7 +396,7 @@
                                 /** @var \App\Models\PrincipalInvitation|null $inv */
                                 $inv = $row['invitation'];
                             @endphp
-                            <tr class="hover:bg-slate-50/70">
+                            <tr class="group hover:bg-slate-50/70 transition-colors">
                                 <td class="py-3.5 px-4 align-top">
                                     <div class="font-bold text-slate-900 text-sm">{{ $row['principal_name'] }}</div>
                                     <div class="text-[11px] text-slate-500 mt-0.5">
@@ -349,37 +409,39 @@
                                 <td class="py-3.5 px-4 align-top">
                                     <div class="font-medium text-slate-800">{{ $row['pic_name'] ?: '-' }}</div>
                                     <div class="text-[11px] text-slate-500 font-mono">{{ $row['pic_phone'] ?: '-' }}</div>
-                                    <button
-                                        type="button"
-                                        @click="openContactModal(@js([
-                                            'principal_name' => $row['principal_name'],
-                                            'pic_name' => $row['pic_name'] ?? '',
-                                            'pic_phone' => $row['pic_phone'] ?? '',
-                                        ]))"
-                                        class="mt-1.5 inline-flex items-center px-2 py-0.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-semibold cursor-pointer"
-                                    >
-                                        Edit Kontak
-                                    </button>
                                 </td>
-                                <td class="py-3.5 px-4 align-top space-y-1">
+                                <td class="py-3.5 px-4 align-top space-y-1.5">
                                     @if ($inv === null)
-                                        <span class="inline-flex px-2 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-600">
+                                        <span class="inline-flex px-2 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-600 whitespace-nowrap">
                                             Belum Ada Link
                                         </span>
                                     @else
-                                        @if ($inv->isFinalized())
-                                            <span class="inline-flex px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-100 text-emerald-800 border border-emerald-200">
-                                                Final ({{ $row['responded_count'] }}/{{ $row['medicine_count'] }})
-                                            </span>
-                                        @else
-                                            <span class="inline-flex px-2 py-0.5 rounded-full text-[11px] font-semibold bg-sky-50 text-sky-800 border border-sky-200">
-                                                Draft ({{ $row['responded_count'] }}/{{ $row['medicine_count'] }})
-                                            </span>
-                                        @endif
+                                        <div class="flex flex-wrap items-center gap-1.5">
+                                            @if ($inv->isFinalized())
+                                                <span class="inline-flex px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-100 text-emerald-800 border border-emerald-200 whitespace-nowrap">
+                                                    Final ({{ $row['responded_count'] }}/{{ $row['medicine_count'] }})
+                                                </span>
+                                            @else
+                                                <span class="inline-flex px-2 py-0.5 rounded-full text-[11px] font-semibold bg-sky-50 text-sky-800 border border-sky-200 whitespace-nowrap">
+                                                    Draft ({{ $row['responded_count'] }}/{{ $row['medicine_count'] }})
+                                                </span>
+                                            @endif
+
+                                            <template x-if="waStatusMap['{{ $inv->id }}']?.sent">
+                                                <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 whitespace-nowrap">
+                                                    WA Terkirim (<span x-text="waStatusMap['{{ $inv->id }}'].method_label"></span>)
+                                                </span>
+                                            </template>
+                                            <template x-if="!waStatusMap['{{ $inv->id }}']?.sent">
+                                                <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-medium bg-slate-50 text-slate-500 border border-slate-200 whitespace-nowrap">
+                                                    WA Belum Dikirim
+                                                </span>
+                                            </template>
+                                        </div>
 
                                         @if ($row['unapplied_count'] > 0)
                                             <div>
-                                                <span class="inline-flex px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-200">
+                                                <span class="inline-flex px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-200 whitespace-nowrap">
                                                     {{ $row['unapplied_count'] }} siap diterapkan
                                                 </span>
                                             </div>
@@ -387,90 +449,164 @@
 
                                         @if ($inv->access_override === 'open')
                                             <div>
-                                                <span class="inline-flex px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">Dibuka Khusus</span>
+                                                <span class="inline-flex px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 whitespace-nowrap">Dibuka Khusus</span>
                                             </div>
                                         @elseif ($inv->access_override === 'closed')
                                             <div>
-                                                <span class="inline-flex px-2 py-0.5 rounded-full text-[10px] font-semibold bg-rose-50 text-rose-700 border border-rose-200">Ditutup Khusus</span>
+                                                <span class="inline-flex px-2 py-0.5 rounded-full text-[10px] font-semibold bg-rose-50 text-rose-700 border border-rose-200 whitespace-nowrap">Ditutup Khusus</span>
                                             </div>
                                         @endif
                                     @endif
                                 </td>
-                                <td class="py-3.5 px-4 align-top">
-                                    @if ($inv === null)
-                                        <form method="POST" action="{{ route('principle-offers.invitations.regenerate') }}">
-                                            @csrf
-                                            <input type="hidden" name="period_year" value="{{ $selectedYear }}">
-                                            <input type="hidden" name="principal_name" value="{{ $row['principal_name'] }}">
-                                            <button type="submit" class="px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-[11px] font-semibold cursor-pointer">
-                                                Buat Magic Link
-                                            </button>
-                                        </form>
-                                    @else
-                                        <div class="flex flex-wrap items-center gap-1.5">
-                                            <button
-                                                type="button"
-                                                @click="copyPortalUrl('{{ $inv->id }}')"
-                                                class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-semibold cursor-pointer"
+                                <td class="sticky right-0 z-10 bg-white group-hover:bg-slate-50 transition-colors py-3 px-2 align-top text-center whitespace-nowrap shadow-[-1px_0_0_0_#e2e8f0,-6px_0_12px_-4px_rgba(15,23,42,0.06)]">
+                                    <x-action-menu :label="'Aksi untuk ' . $row['principal_name']" width-class="w-56">
+                                        @if ($inv !== null)
+                                            <a
+                                                href="{{ route('principle-offers.invitations.show', $inv) }}"
+                                                role="menuitem"
+                                                class="w-full flex items-center gap-2 px-3.5 py-2 text-left text-xs font-bold text-emerald-800 hover:bg-emerald-50"
                                             >
-                                                Salin Link
-                                            </button>
-                                            <button
-                                                type="button"
-                                                @click="copyWaMessage('{{ $inv->id }}')"
-                                                class="px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-[11px] font-semibold cursor-pointer"
-                                            >
-                                                Salin WA
-                                            </button>
+                                                <svg class="w-4 h-4 text-emerald-600 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+                                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
+                                                </svg>
+                                                <span>Lihat &amp; Terapkan</span>
+                                            </a>
+                                            <div class="my-1 border-t border-slate-100"></div>
+
                                             @if ($row['wa_url'])
                                                 <a
                                                     href="{{ $row['wa_url'] }}"
                                                     target="_blank"
                                                     rel="noopener noreferrer"
-                                                    @click="markWaSent('{{ $inv->id }}', 'wa_me')"
-                                                    class="px-2.5 py-1 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-[11px] font-semibold"
+                                                    role="menuitem"
+                                                    @click="markWaSent('{{ $inv->id }}', 'wa_me'); close()"
+                                                    class="w-full flex items-center gap-2 px-3.5 py-2 text-left text-xs font-semibold text-emerald-700 hover:bg-emerald-50"
                                                 >
-                                                    Kirim WA
+                                                    <svg class="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8" />
+                                                    </svg>
+                                                    <span>Kirim WA</span>
                                                 </a>
                                             @endif
+
                                             <button
                                                 type="button"
-                                                @click="openRegenerateModal(@js($row['principal_name']))"
-                                                class="px-2.5 py-1 rounded-lg bg-white hover:bg-rose-50 text-rose-700 border border-rose-200 text-[11px] font-semibold cursor-pointer"
+                                                role="menuitem"
+                                                @click="copyWaMessage('{{ $inv->id }}'); close()"
+                                                class="w-full flex items-center gap-2 px-3.5 py-2 text-left text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
                                             >
-                                                Regenerasi
+                                                <svg class="w-4 h-4 text-slate-500 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" />
+                                                </svg>
+                                                <span>Salin Pesan WA</span>
                                             </button>
-                                        </div>
-                                        <div class="mt-1.5 flex items-center gap-2 text-[11px]">
-                                            <template x-if="waStatusMap['{{ $inv->id }}']?.sent">
-                                                <span class="text-emerald-700 font-medium">
-                                                    WA Terkirim (<span x-text="waStatusMap['{{ $inv->id }}'].method_label"></span>)
-                                                    <button type="button" @click="toggleManualWa('{{ $inv->id }}', 'reset')" class="ml-1 text-slate-400 hover:text-rose-600 underline cursor-pointer">Reset</button>
-                                                </span>
-                                            </template>
-                                            <template x-if="!waStatusMap['{{ $inv->id }}']?.sent">
-                                                <span class="text-slate-400">
-                                                    WA Belum Dikirim
-                                                    <button type="button" @click="toggleManualWa('{{ $inv->id }}', 'mark')" class="ml-1 text-emerald-700 hover:underline cursor-pointer">Tandai Terkirim</button>
-                                                </span>
-                                            </template>
-                                        </div>
-                                    @endif
-                                </td>
-                                <td class="py-3.5 px-4 align-top text-right whitespace-nowrap">
-                                    @if ($inv !== null)
-                                        <a
-                                            href="{{ route('principle-offers.invitations.show', $inv) }}"
-                                            class="inline-flex items-center px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-[11px] font-semibold"
-                                        >
-                                            Lihat &amp; Terapkan
-                                        </a>
-                                    @endif
+
+                                            <button
+                                                type="button"
+                                                role="menuitem"
+                                                @click="copyPortalUrl('{{ $inv->id }}'); close()"
+                                                class="w-full flex items-center gap-2 px-3.5 py-2 text-left text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                                            >
+                                                <svg class="w-4 h-4 text-slate-500 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1" />
+                                                </svg>
+                                                <span>Salin Link Portal</span>
+                                            </button>
+
+                                            <button
+                                                type="button"
+                                                role="menuitem"
+                                                x-show="!waStatusMap['{{ $inv->id }}']?.sent"
+                                                @click="toggleManualWa('{{ $inv->id }}', 'mark'); close()"
+                                                class="w-full flex items-center gap-2 px-3.5 py-2 text-left text-xs font-semibold text-sky-700 hover:bg-sky-50 cursor-pointer"
+                                            >
+                                                <svg class="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7" />
+                                                </svg>
+                                                <span>Tandai WA Terkirim</span>
+                                            </button>
+
+                                            <button
+                                                type="button"
+                                                role="menuitem"
+                                                x-show="waStatusMap['{{ $inv->id }}']?.sent"
+                                                @click="toggleManualWa('{{ $inv->id }}', 'reset'); close()"
+                                                class="w-full flex items-center gap-2 px-3.5 py-2 text-left text-xs font-semibold text-slate-600 hover:bg-slate-50 cursor-pointer"
+                                            >
+                                                <svg class="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+                                                </svg>
+                                                <span>Reset Status WA</span>
+                                            </button>
+
+                                            <div class="my-1 border-t border-slate-100"></div>
+
+                                            <button
+                                                type="button"
+                                                role="menuitem"
+                                                @click="close(); openContactModal(@js([
+                                                    'principal_name' => $row['principal_name'],
+                                                    'pic_name' => $row['pic_name'] ?? '',
+                                                    'pic_phone' => $row['pic_phone'] ?? '',
+                                                ]))"
+                                                class="w-full flex items-center gap-2 px-3.5 py-2 text-left text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                                            >
+                                                <svg class="w-4 h-4 text-slate-500 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
+                                                </svg>
+                                                <span>Edit Kontak PIC</span>
+                                            </button>
+
+                                            <button
+                                                type="button"
+                                                role="menuitem"
+                                                @click="close(); openRegenerateModal(@js($row['principal_name']))"
+                                                class="w-full flex items-center gap-2 px-3.5 py-2 text-left text-xs font-semibold text-rose-700 hover:bg-rose-50 cursor-pointer"
+                                            >
+                                                <svg class="w-4 h-4 text-rose-600 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+                                                </svg>
+                                                <span>Regenerasi Link</span>
+                                            </button>
+                                        @else
+                                            <form method="POST" action="{{ route('principle-offers.invitations.regenerate') }}">
+                                                @csrf
+                                                <input type="hidden" name="period_year" value="{{ $selectedYear }}">
+                                                <input type="hidden" name="principal_name" value="{{ $row['principal_name'] }}">
+                                                <button
+                                                    type="submit"
+                                                    role="menuitem"
+                                                    class="w-full flex items-center gap-2 px-3.5 py-2 text-left text-xs font-bold text-emerald-800 hover:bg-emerald-50 cursor-pointer"
+                                                >
+                                                    <svg class="w-4 h-4 text-emerald-600 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1" />
+                                                    </svg>
+                                                    <span>Buat Magic Link</span>
+                                                </button>
+                                            </form>
+                                            <button
+                                                type="button"
+                                                role="menuitem"
+                                                @click="close(); openContactModal(@js([
+                                                    'principal_name' => $row['principal_name'],
+                                                    'pic_name' => $row['pic_name'] ?? '',
+                                                    'pic_phone' => $row['pic_phone'] ?? '',
+                                                ]))"
+                                                class="w-full flex items-center gap-2 px-3.5 py-2 text-left text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                                            >
+                                                <svg class="w-4 h-4 text-slate-500 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
+                                                </svg>
+                                                <span>Edit Kontak PIC</span>
+                                            </button>
+                                        @endif
+                                    </x-action-menu>
                                 </td>
                             </tr>
                         @empty
                             <tr>
-                                <td colspan="5" class="py-10 px-4 text-center text-slate-400">
+                                <td colspan="4" class="py-10 px-4 text-center text-slate-400">
                                     Belum ada Principle dengan usulan obat pada periode {{ $selectedYear }}.
                                 </td>
                             </tr>
@@ -538,6 +674,7 @@
             const portalUrlsMap = JSON.parse(document.getElementById('po-portal-urls').textContent);
 
             return {
+                settingsOpen: @json($errors->any()),
                 periodYear: periodData.periodYear,
                 startsAt: periodData.startsAt || '',
                 endsAt: periodData.endsAt || '',
@@ -568,10 +705,10 @@
                 regeneratePrincipalName: '',
 
                 liveStatusBadgeClass() {
-                    if (this.liveStatusType === 'active') return 'bg-emerald-100 text-emerald-800 border-emerald-200';
-                    if (this.liveStatusType === 'scheduled') return 'bg-amber-100 text-amber-800 border-amber-200';
-                    if (this.liveStatusType === 'closed') return 'bg-rose-100 text-rose-800 border-rose-200';
-                    return 'bg-slate-100 text-slate-700 border-slate-200';
+                    if (this.liveStatusType === 'active') return 'bg-emerald-50 text-emerald-900 border-emerald-300/80';
+                    if (this.liveStatusType === 'scheduled') return 'bg-amber-50 text-amber-900 border-amber-300/80';
+                    if (this.liveStatusType === 'closed') return 'bg-rose-50 text-rose-900 border-rose-300/80';
+                    return 'bg-slate-50 text-slate-700 border-slate-200';
                 },
 
                 hasUnsavedSettings() {

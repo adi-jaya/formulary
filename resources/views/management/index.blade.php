@@ -51,38 +51,112 @@
             </div>
         @endif
 
-        <!-- Card 1: Pengaturan Jadwal Pembukaan Formulir (Primary Control) -->
-        <section class="bg-white rounded-2xl shadow-xs border border-slate-200 p-5 sm:p-6 space-y-5">
-            <div class="flex flex-wrap items-start justify-between gap-3">
-                <div>
-                    <h2 class="text-base font-bold text-slate-900">Jadwal Pembukaan Formulir</h2>
-                    <p class="text-xs text-slate-500 mt-0.5">
-                        Atur tahun formularium, rentang tanggal pembukaan, dan saklar akses formulir dokter.
+        <!-- Blok 1 (Paling Atas): Status & Sinkronisasi SIMRS (sik2) Compact -->
+        <section class="bg-white rounded-2xl shadow-xs border border-slate-200 p-4 sm:p-5 space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-2.5">
+                <div class="min-w-0">
+                    <h2 class="text-sm sm:text-base font-bold text-slate-900">Sinkronisasi Data SIMRS</h2>
+                    <p class="text-[11px] sm:text-xs text-slate-500 mt-0.5">
+                        Sync terakhir:
+                        <span class="font-semibold text-slate-700">
+                            {{ $syncStats['last_synced_at'] ? $syncStats['last_synced_at']->format('d/m/Y H:i') . ' WIB' : 'Belum pernah disinkronkan' }}
+                        </span>
                     </p>
                 </div>
 
-                <span
-                    :class="liveStatusBadgeClass()"
-                    class="inline-flex items-center px-3 py-1 rounded-full text-xs font-semibold border transition-colors"
-                    x-text="liveStatusLabel"
-                ></span>
+                <form method="POST" action="{{ route('management.sync-sik2') }}" class="shrink-0">
+                    @csrf
+                    <input type="hidden" name="period_year" value="{{ $selectedYear }}">
+                    <button
+                        type="submit"
+                        class="px-3.5 py-2 min-h-[36px] rounded-xl bg-slate-800 hover:bg-slate-900 text-white text-xs font-semibold shadow-xs transition cursor-pointer whitespace-nowrap"
+                    >
+                        Sync Data SIMRS
+                    </button>
+                </form>
             </div>
 
-            <div class="space-y-4">
+            <div class="grid grid-cols-3 gap-2 pt-2.5 border-t border-slate-100">
+                <div class="rounded-xl bg-emerald-50/70 border border-emerald-100 px-2.5 py-1.5 flex items-center justify-center gap-1.5 text-center">
+                    <span class="text-sm sm:text-base font-bold text-emerald-800">{{ number_format($syncStats['active_doctors_count']) }}</span>
+                    <span class="text-[11px] sm:text-xs font-medium text-emerald-700 truncate">Dokter<span class="hidden sm:inline"> Aktif</span></span>
+                </div>
+                <div class="rounded-xl bg-sky-50/70 border border-sky-100 px-2.5 py-1.5 flex items-center justify-center gap-1.5 text-center">
+                    <span class="text-sm sm:text-base font-bold text-sky-800">{{ number_format($syncStats['active_medicines_count']) }}</span>
+                    <span class="text-[11px] sm:text-xs font-medium text-sky-700 truncate">Obat<span class="hidden sm:inline"> Aktif</span></span>
+                </div>
+                <div class="rounded-xl bg-amber-50/70 border border-amber-100 px-2.5 py-1.5 flex items-center justify-center gap-1.5 text-center">
+                    <span class="text-sm sm:text-base font-bold text-amber-800">{{ number_format($syncStats['principals_count']) }}</span>
+                    <span class="text-[11px] sm:text-xs font-medium text-amber-700 truncate">Principle</span>
+                </div>
+            </div>
+        </section>
+
+        <!-- Blok 2: Pengaturan Jadwal Pembukaan Formulir (Collapsible) -->
+        <section class="bg-white rounded-2xl shadow-xs border border-slate-200 overflow-hidden">
+            <div class="p-5 sm:p-6 space-y-5">
+                <!-- Judul + Deskripsi -->
                 <div>
-                    <label for="period_year" class="block text-xs font-semibold text-slate-700 mb-1">Tahun Formularium</label>
-                    <select
-                        id="period_year"
-                        name="period_year"
-                        onchange="window.location.href = '{{ route('management.index') }}?year=' + this.value"
-                        class="w-full sm:w-56 rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 focus:border-emerald-600 focus:ring-2 focus:ring-emerald-500/20 outline-none"
-                    >
-                        @foreach ($availableYears as $yearOption)
-                            <option value="{{ $yearOption }}" @selected($selectedYear === $yearOption)>{{ $yearOption }}</option>
-                        @endforeach
-                    </select>
+                    <h2 class="text-base sm:text-lg font-bold text-slate-900">Jadwal Pembukaan Formulir</h2>
+                    <p class="text-sm text-slate-500 mt-1.5 leading-relaxed">
+                        Atur tahun formularium, rentang tanggal pembukaan, saklar akses formulir dokter, dan generate passcode massal.
+                    </p>
                 </div>
 
+                <!-- Banner Status Formulir -->
+                <div
+                    :class="liveStatusBadgeClass()"
+                    class="w-full rounded-xl px-4 py-3 text-sm font-medium border transition-colors leading-snug"
+                    x-text="liveStatusLabel"
+                ></div>
+
+                <!-- Baris Kontrol Ringkas: Tahun Formularium & Status Formulir -->
+                <div class="space-y-4">
+                    <div class="flex items-center justify-between gap-4">
+                        <label for="period_year" class="text-sm font-medium text-slate-800 whitespace-nowrap">Tahun :</label>
+                        <select
+                            id="period_year"
+                            name="period_year"
+                            onchange="window.location.href = '{{ route('management.index') }}?year=' + this.value"
+                            class="min-w-[104px] rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm font-semibold text-slate-800 focus:border-emerald-600 focus:ring-2 focus:ring-emerald-500/20 outline-none cursor-pointer"
+                        >
+                            @foreach ($availableYears as $yearOption)
+                                <option value="{{ $yearOption }}" @selected($selectedYear === $yearOption)>{{ $yearOption }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+
+                    <div class="flex items-center justify-between gap-4">
+                        <span class="text-sm font-medium text-slate-800">Status Formulir</span>
+                        <div class="flex items-center gap-3 shrink-0">
+                            <span
+                                class="text-sm font-medium transition-colors"
+                                :class="isOpen ? 'text-emerald-700' : 'text-slate-600'"
+                                x-text="isOpen ? 'Dibuka' : 'Ditutup'"
+                            ></span>
+                            <button
+                                type="button"
+                                role="switch"
+                                aria-label="Status Formulir Dibuka"
+                                :aria-checked="isOpen.toString()"
+                                :disabled="isSavingPeriod"
+                                @click="togglePeriodOpen()"
+                                :class="isOpen ? 'bg-emerald-600' : 'bg-slate-300'"
+                                class="relative inline-flex h-7 w-12 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-emerald-600 focus:ring-offset-2 disabled:opacity-60 disabled:cursor-wait"
+                            >
+                                <span
+                                    aria-hidden="true"
+                                    :class="isOpen ? 'translate-x-5' : 'translate-x-0'"
+                                    class="pointer-events-none inline-block h-6 w-6 transform rounded-full bg-white shadow-sm ring-0 transition duration-200 ease-in-out"
+                                ></span>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Body Accordion Jadwal -->
+            <div x-show="scheduleOpen" x-cloak class="px-5 pb-5 sm:px-6 sm:pb-6 pt-5 border-t border-slate-100 space-y-4">
                 <form method="POST" action="{{ route('management.period.update') }}" class="space-y-3">
                     @csrf
                     @method('PUT')
@@ -132,34 +206,23 @@
                     </div>
                 </form>
 
-                <div class="flex items-center justify-between gap-4 rounded-xl bg-slate-50 border border-slate-200 px-4 py-3">
+                <!-- Sub-bagian Setup Periode: Generate Passcode Semua Dokter -->
+                <div class="pt-4 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
                     <div>
-                        <p class="text-sm font-semibold text-slate-800">Status Formulir Dibuka</p>
-                        <p class="text-xs text-slate-500">Aktifkan agar dokter dapat login &amp; mengisi usulan pada rentang tanggal pembukaan.</p>
+                        <p class="text-xs font-bold text-slate-800">Setup Passcode Periode {{ $selectedYear }}</p>
+                        <p class="text-[11px] text-slate-500">Buat passcode 6 digit unik untuk seluruh dokter aktif yang belum memiliki passcode.</p>
                     </div>
-                    <div class="flex items-center gap-3 shrink-0">
-                        <span
-                            class="text-xs font-semibold transition-colors"
-                            :class="isOpen ? 'text-emerald-700' : 'text-slate-500'"
-                            x-text="isOpen ? 'Dibuka' : 'Ditutup'"
-                        ></span>
+                    <form x-ref="generateAllPasscodesForm" method="POST" action="{{ route('management.passcodes.generate-all') }}">
+                        @csrf
+                        <input type="hidden" name="period_year" value="{{ $selectedYear }}">
                         <button
                             type="button"
-                            role="switch"
-                            aria-label="Status Formulir Dibuka"
-                            :aria-checked="isOpen.toString()"
-                            :disabled="isSavingPeriod"
-                            @click="togglePeriodOpen()"
-                            :class="isOpen ? 'bg-emerald-600' : 'bg-slate-300'"
-                            class="relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-emerald-600 focus:ring-offset-2 disabled:opacity-60 disabled:cursor-wait"
+                            @click="showGenerateAllModal = true"
+                            class="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs sm:text-sm font-semibold shadow-xs transition cursor-pointer"
                         >
-                            <span
-                                aria-hidden="true"
-                                :class="isOpen ? 'translate-x-5' : 'translate-x-0'"
-                                class="pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-sm ring-0 transition duration-200 ease-in-out"
-                            ></span>
+                            Generate Passcode Semua Dokter
                         </button>
-                    </div>
+                    </form>
                 </div>
 
                 <div class="flex items-center justify-between pt-1">
@@ -175,104 +238,82 @@
                     </span>
                 </div>
             </div>
+
+            <!-- Footer Bar Show More / Show Less -->
+            <button
+                type="button"
+                @click="scheduleOpen = !scheduleOpen"
+                :aria-expanded="scheduleOpen.toString()"
+                aria-label="Buka atau tutup jadwal pembukaan formulir"
+                class="w-full px-5 py-3.5 sm:px-6 border-t border-slate-200 flex items-center justify-between text-sm font-medium text-slate-800 hover:bg-slate-50 transition cursor-pointer"
+            >
+                <span x-text="scheduleOpen ? 'Show less' : 'Show more'"></span>
+                <svg class="w-4 h-4 text-slate-600 transition-transform duration-200" :class="scheduleOpen ? 'rotate-180 text-emerald-700' : ''" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" />
+                </svg>
+            </button>
         </section>
 
-        <!-- Card 2: Status & Sinkronisasi SIMRS (sik2) -->
-        <section class="bg-white rounded-2xl shadow-xs border border-slate-200 p-5 sm:p-6 flex flex-col justify-between space-y-5">
-            <div>
-                <h2 class="text-base font-bold text-slate-900">Sinkronisasi Data SIMRS</h2>
-                <p class="text-xs text-slate-500 mt-0.5">
-                    Cache lokal dokter aktif, obat non-alkes, dan principle dari database SIMRS Khanza (read-only).
-                </p>
+        <!-- Blok 3 (Dipisah dari Card Daftar Dokter): Ringkasan Pengiriman WA & Status Pengisian -->
+        <section class="grid grid-cols-3 gap-2 sm:gap-4" aria-label="Ringkasan Pengiriman WA dan Status Pengisian">
+            <x-metric-card
+                title="Sudah Menerima WA"
+                :subtitle="'dari ' . number_format($waSummary['active_doctors_count']) . ' dokter aktif'"
+                subtitle-expr="'dari ' + formatNumber(waSummary.active_doctors_count) + ' dokter aktif'"
+                :value="number_format($waSummary['wa_sent_count'])"
+                value-expr="formatNumber(waSummary.wa_sent_count)"
+                tone="sky"
+            >
+                <x-slot:icon>
+                    <svg class="w-4 h-4 sm:w-5 sm:h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" />
+                    </svg>
+                </x-slot:icon>
+            </x-metric-card>
 
-                <div class="grid grid-cols-3 gap-3 mt-4">
-                    <div class="rounded-xl bg-emerald-50/70 border border-emerald-100 p-3 text-center">
-                        <p class="text-2xl font-bold text-emerald-800">{{ number_format($syncStats['active_doctors_count']) }}</p>
-                        <p class="text-xs font-medium text-emerald-700 mt-0.5">Dokter Aktif</p>
-                    </div>
-                    <div class="rounded-xl bg-sky-50/70 border border-sky-100 p-3 text-center">
-                        <p class="text-2xl font-bold text-sky-800">{{ number_format($syncStats['active_medicines_count']) }}</p>
-                        <p class="text-xs font-medium text-sky-700 mt-0.5">Obat Aktif</p>
-                    </div>
-                    <div class="rounded-xl bg-amber-50/70 border border-amber-100 p-3 text-center">
-                        <p class="text-2xl font-bold text-amber-800">{{ number_format($syncStats['principals_count']) }}</p>
-                        <p class="text-xs font-medium text-amber-700 mt-0.5">Principle</p>
-                    </div>
-                </div>
-            </div>
+            <x-metric-card
+                title="Sudah Mengisi Usulan"
+                :subtitle="$waSummary['wa_sent_submitted_percent'] . '% dari penerima WA'"
+                subtitle-expr="waSummary.wa_sent_submitted_percent + '% dari penerima WA'"
+                :value="number_format($waSummary['wa_sent_submitted_count'])"
+                value-expr="formatNumber(waSummary.wa_sent_submitted_count)"
+                tone="emerald"
+            >
+                <x-slot:icon>
+                    <svg class="w-4 h-4 sm:w-5 sm:h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+                    </svg>
+                </x-slot:icon>
+            </x-metric-card>
 
-            <div class="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-100">
-                <p class="text-xs text-slate-500">
-                    Sync terakhir:
-                    <span class="font-semibold text-slate-700">
-                        {{ $syncStats['last_synced_at'] ? $syncStats['last_synced_at']->format('d/m/Y H:i') . ' WIB' : 'Belum pernah disinkronkan' }}
-                    </span>
-                </p>
-
-                <form method="POST" action="{{ route('management.sync-sik2') }}">
-                    @csrf
-                    <input type="hidden" name="period_year" value="{{ $selectedYear }}">
-                    <button
-                        type="submit"
-                        class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-900 text-white text-sm font-semibold shadow-xs transition cursor-pointer"
-                    >
-                        Sync Data SIMRS
-                    </button>
-                </form>
-            </div>
+            <x-metric-card
+                title="Belum Mengisi Usulan"
+                :subtitle="$waSummary['wa_sent_not_submitted_percent'] . '% dari penerima WA'"
+                subtitle-expr="waSummary.wa_sent_not_submitted_percent + '% dari penerima WA'"
+                :value="number_format($waSummary['wa_sent_not_submitted_count'])"
+                value-expr="formatNumber(waSummary.wa_sent_not_submitted_count)"
+                tone="amber"
+            >
+                <x-slot:icon>
+                    <svg class="w-4 h-4 sm:w-5 sm:h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+                    </svg>
+                </x-slot:icon>
+            </x-metric-card>
         </section>
 
-        <!-- Card 3: Daftar Dokter & Pengelolaan Passcode -->
+        <!-- Blok 4: Daftar Dokter & Pengelolaan Passcode -->
         <section class="bg-white rounded-2xl shadow-xs border border-slate-200 overflow-hidden">
-            <div class="p-5 sm:p-6 border-b border-slate-200 space-y-4">
-                <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-                    <div>
-                        <h2 class="text-base font-bold text-slate-900">Pengelolaan Passcode Dokter — Formularium {{ $selectedYear }}</h2>
-                        <p class="text-xs text-slate-500 mt-0.5">
-                            Generate passcode 6 digit unik untuk tiap dokter dan bagikan tautan beserta passcode melalui WhatsApp.
-                        </p>
-                    </div>
-
-                    <form x-ref="generateAllPasscodesForm" method="POST" action="{{ route('management.passcodes.generate-all') }}">
-                        @csrf
-                        <input type="hidden" name="period_year" value="{{ $selectedYear }}">
-                        <button
-                            type="button"
-                            @click="showGenerateAllModal = true"
-                            class="px-4 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-semibold shadow-xs transition cursor-pointer whitespace-nowrap"
-                        >
-                            Generate Passcode Semua Dokter
-                        </button>
-                    </form>
-                </div>
-
-                <!-- Ringkasan Pengiriman WA & Status Pengisian -->
-                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                    <div class="rounded-xl bg-sky-50/70 border border-sky-100 p-3 text-center">
-                        <p class="text-2xl font-bold text-sky-800" x-text="formatNumber(waSummary.wa_sent_count)">{{ number_format($waSummary['wa_sent_count']) }}</p>
-                        <p class="text-xs font-medium text-sky-700 mt-0.5">Sudah Menerima WA</p>
-                        <p class="text-[11px] text-sky-600/80 mt-0.5">
-                            dari <span class="font-semibold" x-text="formatNumber(waSummary.active_doctors_count)">{{ number_format($waSummary['active_doctors_count']) }}</span> dokter aktif
-                        </p>
-                    </div>
-                    <div class="rounded-xl bg-emerald-50/70 border border-emerald-100 p-3 text-center">
-                        <p class="text-2xl font-bold text-emerald-800" x-text="formatNumber(waSummary.wa_sent_submitted_count)">{{ number_format($waSummary['wa_sent_submitted_count']) }}</p>
-                        <p class="text-xs font-medium text-emerald-700 mt-0.5">Sudah Mengisi Usulan</p>
-                        <p class="text-[11px] text-emerald-600/80 mt-0.5">
-                            <span class="font-semibold" x-text="waSummary.wa_sent_submitted_percent + '%'">{{ $waSummary['wa_sent_submitted_percent'] }}%</span> dari penerima WA
-                        </p>
-                    </div>
-                    <div class="rounded-xl bg-amber-50/70 border border-amber-100 p-3 text-center">
-                        <p class="text-2xl font-bold text-amber-800" x-text="formatNumber(waSummary.wa_sent_not_submitted_count)">{{ number_format($waSummary['wa_sent_not_submitted_count']) }}</p>
-                        <p class="text-xs font-medium text-amber-700 mt-0.5">Belum Mengisi Usulan</p>
-                        <p class="text-[11px] text-amber-600/80 mt-0.5">
-                            <span class="font-semibold" x-text="waSummary.wa_sent_not_submitted_percent + '%'">{{ $waSummary['wa_sent_not_submitted_percent'] }}%</span> dari penerima WA
-                        </p>
-                    </div>
+            <div class="p-4 sm:p-6 border-b border-slate-200 space-y-4">
+                <div>
+                    <h2 class="text-base font-bold text-slate-900">Pengelolaan Passcode Dokter — Formularium {{ $selectedYear }}</h2>
+                    <p class="text-xs text-slate-500 mt-0.5">
+                        Bagikan tautan beserta passcode 6 digit kepada tiap dokter melalui WhatsApp dan pantau status pengisiannya.
+                    </p>
                 </div>
 
                 <!-- Search & Filter Bar -->
-                <form method="GET" action="{{ route('management.index') }}" class="flex flex-col sm:flex-row gap-3">
+                <form method="GET" action="{{ route('management.index') }}" class="flex flex-col sm:flex-row gap-2.5 sm:gap-3">
                     <input type="hidden" name="year" value="{{ $selectedYear }}">
                     <div class="flex-1">
                         <input
@@ -280,13 +321,13 @@
                             name="search"
                             value="{{ $filters['search'] }}"
                             placeholder="Cari nama dokter atau spesialisasi..."
-                            class="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm text-slate-800 focus:border-emerald-600 focus:ring-2 focus:ring-emerald-500/20 outline-none"
+                            class="w-full h-[38px] rounded-xl border border-slate-300 px-3.5 py-2 text-xs sm:text-sm text-slate-800 focus:border-emerald-600 focus:ring-2 focus:ring-emerald-500/20 outline-none"
                         >
                     </div>
                     <div class="sm:w-56">
                         <select
                             name="status"
-                            class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 focus:border-emerald-600 focus:ring-2 focus:ring-emerald-500/20 outline-none"
+                            class="w-full h-[38px] rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs sm:text-sm text-slate-800 focus:border-emerald-600 focus:ring-2 focus:ring-emerald-500/20 outline-none"
                         >
                             <option value="all" @selected($filters['status'] === 'all')>Semua Status</option>
                             <option value="has_passcode" @selected($filters['status'] === 'has_passcode')>Sudah Punya Passcode</option>
@@ -299,7 +340,7 @@
                     </div>
                     <button
                         type="submit"
-                        class="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-sm font-semibold transition cursor-pointer"
+                        class="h-[38px] px-4 rounded-xl bg-slate-800 hover:bg-slate-900 text-white text-xs sm:text-sm font-semibold transition cursor-pointer"
                     >
                         Filter
                     </button>
@@ -310,11 +351,11 @@
                 <table class="min-w-full divide-y divide-slate-200 text-sm">
                     <thead class="bg-slate-50 text-left text-xs font-semibold text-slate-600 uppercase tracking-wider">
                         <tr>
-                            <th class="px-5 py-3">Dokter</th>
+                            <th class="px-4 sm:px-5 py-3">Dokter</th>
                             <th class="px-4 py-3">No. Telepon</th>
                             <th class="px-4 py-3">Passcode</th>
                             <th class="px-4 py-3">Status Pengisian</th>
-                            <th class="px-5 py-3 text-right">Aksi</th>
+                            <th class="sticky right-0 z-20 bg-slate-50 px-2 py-3 w-14 text-center whitespace-nowrap shadow-[-1px_0_0_0_#e2e8f0,-6px_0_12px_-4px_rgba(15,23,42,0.06)]">Aksi</th>
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-slate-100 bg-white">
@@ -323,15 +364,15 @@
                                 /** @var \App\Models\Doctor $doc */
                                 $doc = $row['doctor'];
                             @endphp
-                            <tr class="hover:bg-slate-50/70 transition-colors">
-                                <td class="px-5 py-3.5">
+                            <tr class="group hover:bg-slate-50/70 transition-colors">
+                                <td class="px-4 sm:px-5 py-3.5">
                                     <p class="font-semibold text-slate-900">{{ $doc->name }}</p>
                                     <p class="text-xs text-slate-500">{{ $doc->specialty ?? 'Dokter Umum / Lainnya' }}</p>
                                 </td>
-                                <td class="px-4 py-3.5 text-slate-700 font-mono text-xs">
+                                <td class="px-4 py-3.5 text-slate-700 font-mono text-xs whitespace-nowrap">
                                     {{ $doc->phone ?? '-' }}
                                 </td>
-                                <td class="px-4 py-3.5">
+                                <td class="px-4 py-3.5 whitespace-nowrap">
                                     @if ($row['plain_code'] !== null)
                                         <span class="inline-flex items-center px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-200 font-mono text-sm font-bold tracking-widest text-emerald-800">
                                             {{ $row['plain_code'] }}
@@ -341,37 +382,47 @@
                                     @endif
                                 </td>
                                 <td class="px-4 py-3.5">
-                                    @if ($row['has_submitted'])
-                                        <span class="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-800">
-                                            Sudah Mengisi — {{ $row['submitted_items_count'] }} obat
-                                        </span>
-                                    @else
-                                        <span class="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium bg-slate-100 text-slate-600">
-                                            Belum Mengisi
-                                        </span>
-                                    @endif
+                                    <div class="flex flex-wrap items-center gap-1.5">
+                                        @if ($row['has_submitted'])
+                                            <span class="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-800 whitespace-nowrap">
+                                                Sudah Mengisi — {{ $row['submitted_items_count'] }} obat
+                                            </span>
+                                        @else
+                                            <span class="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium bg-slate-100 text-slate-600 whitespace-nowrap">
+                                                Belum Mengisi
+                                            </span>
+                                        @endif
+
+                                        @if ($row['plain_code'] !== null)
+                                            <span
+                                                x-show="isWaSent({{ $doc->id }})"
+                                                x-cloak
+                                                :title="waTooltipFor({{ $doc->id }}, 'WA Terkirim')"
+                                                class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-sky-50 text-sky-700 border border-sky-200 whitespace-nowrap"
+                                            >
+                                                WA Terkirim
+                                            </span>
+                                            <span
+                                                x-show="!isWaSent({{ $doc->id }})"
+                                                x-cloak
+                                                class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-medium bg-slate-50 text-slate-500 border border-slate-200 whitespace-nowrap"
+                                            >
+                                                Belum WA
+                                            </span>
+                                        @endif
+                                    </div>
                                 </td>
-                                <td class="px-5 py-3.5 text-right">
-                                    <div class="inline-flex items-center justify-end gap-1.5">
+                                <td class="sticky right-0 z-10 bg-white group-hover:bg-slate-50 transition-colors px-2 py-3 text-center whitespace-nowrap shadow-[-1px_0_0_0_#e2e8f0,-6px_0_12px_-4px_rgba(15,23,42,0.06)]">
+                                    <x-action-menu :label="'Aksi untuk ' . $doc->name" width-class="w-56">
                                         @if ($row['plain_code'] !== null)
                                             <button
                                                 type="button"
-                                                @click="copyWaMessage({{ $doc->id }})"
-                                                :title="waTooltipFor({{ $doc->id }}, 'Salin pesan undangan WhatsApp')"
-                                                :class="isWaMethodActive({{ $doc->id }}, 'copy_wa')
-                                                    ? 'bg-emerald-50 border border-emerald-300 text-emerald-800 hover:bg-emerald-100'
-                                                    : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border border-transparent'"
-                                                class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer"
+                                                role="menuitem"
+                                                @click="copyWaMessage({{ $doc->id }}); close()"
+                                                class="w-full flex items-center gap-2 px-3.5 py-2 text-left text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
                                             >
-                                                <svg
-                                                    x-show="isWaMethodActive({{ $doc->id }}, 'copy_wa')"
-                                                    x-cloak
-                                                    class="w-3.5 h-3.5 text-emerald-700 shrink-0"
-                                                    viewBox="0 0 20 20"
-                                                    fill="currentColor"
-                                                    aria-hidden="true"
-                                                >
-                                                    <path fill-rule="evenodd" d="M16.704 4.153a.75.75 0 0 1 .143 1.052l-8 10.5a.75.75 0 0 1-1.127.075l-4.5-4.5a.75.75 0 0 1 1.06-1.06l3.894 3.893 7.48-9.817a.75.75 0 0 1 1.05-.143Z" clip-rule="evenodd" />
+                                                <svg class="w-4 h-4 text-slate-500 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" />
                                                 </svg>
                                                 <span>Copy WA</span>
                                             </button>
@@ -381,81 +432,58 @@
                                                     href="{{ $row['wa_url'] }}"
                                                     target="_blank"
                                                     rel="noopener noreferrer"
-                                                    @click="markWaSent({{ $doc->id }}, 'wa_me', true)"
-                                                    :title="waTooltipFor({{ $doc->id }}, 'Buka WhatsApp (wa.me)')"
-                                                    :class="isWaMethodActive({{ $doc->id }}, 'wa_me')
-                                                        ? 'bg-emerald-700 hover:bg-emerald-800 text-white ring-2 ring-emerald-300'
-                                                        : 'bg-emerald-600 hover:bg-emerald-700 text-white'"
-                                                    class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition"
+                                                    role="menuitem"
+                                                    @click="markWaSent({{ $doc->id }}, 'wa_me', true); close()"
+                                                    class="w-full flex items-center gap-2 px-3.5 py-2 text-left text-xs font-semibold text-emerald-700 hover:bg-emerald-50"
                                                 >
-                                                    <svg
-                                                        x-show="isWaMethodActive({{ $doc->id }}, 'wa_me')"
-                                                        x-cloak
-                                                        class="w-3.5 h-3.5 text-emerald-100 shrink-0"
-                                                        viewBox="0 0 20 20"
-                                                        fill="currentColor"
-                                                        aria-hidden="true"
-                                                    >
-                                                        <path fill-rule="evenodd" d="M16.704 4.153a.75.75 0 0 1 .143 1.052l-8 10.5a.75.75 0 0 1-1.127.075l-4.5-4.5a.75.75 0 0 1 1.06-1.06l3.894 3.893 7.48-9.817a.75.75 0 0 1 1.05-.143Z" clip-rule="evenodd" />
+                                                    <svg class="w-4 h-4 text-emerald-600 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8" />
                                                     </svg>
-                                                    <span>wa.me</span>
+                                                    <span>Buka WhatsApp (wa.me)</span>
                                                 </a>
                                             @else
                                                 <button
                                                     type="button"
+                                                    role="menuitem"
                                                     disabled
                                                     title="Nomor telepon dokter belum tersedia / tidak valid"
-                                                    class="px-2.5 py-1.5 rounded-lg bg-slate-100 text-slate-400 text-xs font-semibold cursor-not-allowed"
+                                                    class="w-full flex items-center gap-2 px-3.5 py-2 text-left text-xs font-semibold text-slate-400 cursor-not-allowed"
                                                 >
-                                                    wa.me
+                                                    <svg class="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M18.364 18.364A9 9 0 005.636 5.636m12.728 12.728A9 9 0 015.636 5.636m12.728 12.728L5.636 5.636" />
+                                                    </svg>
+                                                    <span>wa.me (No. HP tidak valid)</span>
                                                 </button>
                                             @endif
 
                                             <button
                                                 type="button"
-                                                @click="toggleWaManual({{ $doc->id }})"
+                                                role="menuitem"
                                                 :disabled="isUpdatingWa({{ $doc->id }})"
-                                                :title="waManualToggleTooltip({{ $doc->id }})"
-                                                :aria-label="waManualToggleTooltip({{ $doc->id }})"
-                                                :class="isWaSent({{ $doc->id }})
-                                                    ? 'bg-emerald-50 text-emerald-700 border-emerald-300 hover:bg-rose-50 hover:text-rose-700 hover:border-rose-300'
-                                                    : 'bg-white text-slate-400 border-slate-200 hover:bg-emerald-50 hover:text-emerald-700 hover:border-emerald-300'"
-                                                class="inline-flex items-center justify-center p-1.5 rounded-lg border transition cursor-pointer disabled:opacity-50 disabled:cursor-wait"
+                                                @click="toggleWaManual({{ $doc->id }}); close()"
+                                                class="w-full flex items-center gap-2 px-3.5 py-2 text-left text-xs font-semibold text-sky-700 hover:bg-sky-50 cursor-pointer disabled:opacity-50"
                                             >
-                                                <svg
-                                                    x-show="isWaSent({{ $doc->id }})"
-                                                    x-cloak
-                                                    class="w-4 h-4"
-                                                    viewBox="0 0 20 20"
-                                                    fill="currentColor"
-                                                    aria-hidden="true"
-                                                >
-                                                    <path fill-rule="evenodd" d="M10 18a8 8 0 1 0 0-16 8 8 0 0 0 0 16Zm3.857-9.809a.75.75 0 0 0-1.214-.882l-3.483 4.79-1.88-1.88a.75.75 0 1 0-1.06 1.061l2.5 2.5a.75.75 0 0 0 1.137-.089l4-5.5Z" clip-rule="evenodd" />
+                                                <svg class="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7" />
                                                 </svg>
-                                                <svg
-                                                    x-show="!isWaSent({{ $doc->id }})"
-                                                    x-cloak
-                                                    class="w-4 h-4"
-                                                    viewBox="0 0 20 20"
-                                                    fill="none"
-                                                    stroke="currentColor"
-                                                    stroke-width="1.5"
-                                                    aria-hidden="true"
-                                                >
-                                                    <circle cx="10" cy="10" r="7.25" />
-                                                    <path stroke-linecap="round" stroke-linejoin="round" d="m7.25 10.25 1.85 1.85 3.65-4.1" />
-                                                </svg>
+                                                <span x-text="isWaSent({{ $doc->id }}) ? 'Reset Status WA' : 'Tandai WA Terkirim'"></span>
                                             </button>
+
+                                            <div class="my-1 border-t border-slate-100"></div>
                                         @endif
 
                                         <button
                                             type="button"
-                                            @click="openRegenerateModal(@js($doc->name), @js(route('management.passcodes.regenerate', $doc)), {{ $row['plain_code'] !== null ? 'true' : 'false' }})"
-                                            class="px-2.5 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-xs font-semibold transition cursor-pointer"
+                                            role="menuitem"
+                                            @click="close(); openRegenerateModal(@js($doc->name), @js(route('management.passcodes.regenerate', $doc)), {{ $row['plain_code'] !== null ? 'true' : 'false' }})"
+                                            class="w-full flex items-center gap-2 px-3.5 py-2 text-left text-xs font-semibold text-amber-800 hover:bg-amber-50 cursor-pointer"
                                         >
-                                            {{ $row['plain_code'] !== null ? 'Regenerate' : 'Generate' }}
+                                            <svg class="w-4 h-4 text-amber-600 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 7a2 2 0 012 2m4 0a6 6 0 01-7.743 5.743L11 17H9v2H7v2H4a1 1 0 01-1-1v-2.586a1 1 0 01.293-.707l5.964-5.964A6 6 0 1121 9z" />
+                                            </svg>
+                                            <span>{{ $row['plain_code'] !== null ? 'Regenerate Passcode' : 'Generate Passcode' }}</span>
                                         </button>
-                                    </div>
+                                    </x-action-menu>
                                 </td>
                             </tr>
                         @empty
@@ -608,6 +636,7 @@
                 updateUrl: initial.updateUrl,
                 csrfToken: initial.csrfToken,
                 isSavingPeriod: false,
+                scheduleOpen: @json($errors->any()),
                 showGenerateAllModal: false,
                 isGeneratingAll: false,
                 regenerateModal: {
@@ -624,13 +653,13 @@
                 liveStatusBadgeClass() {
                     switch (this.liveStatusType) {
                         case 'active':
-                            return 'bg-emerald-100 text-emerald-800 border-emerald-200';
+                            return 'bg-emerald-50 text-emerald-900 border-emerald-300/80';
                         case 'scheduled':
-                            return 'bg-amber-100 text-amber-800 border-amber-200';
+                            return 'bg-amber-50 text-amber-900 border-amber-300/80';
                         case 'closed':
-                            return 'bg-rose-100 text-rose-800 border-rose-200';
+                            return 'bg-rose-50 text-rose-900 border-rose-300/80';
                         default:
-                            return 'bg-slate-100 text-slate-700 border-slate-200';
+                            return 'bg-slate-50 text-slate-700 border-slate-200';
                     }
                 },
 
