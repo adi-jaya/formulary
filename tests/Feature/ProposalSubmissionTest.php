@@ -10,6 +10,7 @@ use App\Services\FormularySessionService;
 use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 
 uses(RefreshDatabase::class);
 
@@ -243,4 +244,136 @@ it('validates maximum 2000 characters on notes and clinical justification', func
             ],
         ],
     ])->assertSessionHasErrors(['notes', 'items.0.clinical_justification']);
+});
+
+it('accepts 250 items submitted via items_json beyond the old 50-item limit', function (): void {
+    $doctor = Doctor::factory()->create();
+    $this->actingAsDoctor($doctor, 2026, FormularySessionService::ACCESS_FULL);
+
+    $items = [];
+    for ($i = 1; $i <= 250; $i++) {
+        $items[] = [
+            'medicine_name' => "Obat Massal {$i} 10 Mg",
+            'sik2_medicine_code' => '',
+            'active_ingredient' => "Zat {$i}",
+            'principal_name' => 'Sanbe',
+            'clinical_justification' => '',
+        ];
+    }
+
+    $this->post(route('proposals.store'), [
+        'items_json' => json_encode($items, JSON_THROW_ON_ERROR),
+    ])->assertRedirect(route('proposals.index'))
+        ->assertSessionHas('submitted_summary');
+
+    expect(Proposal::count())->toBe(1)
+        ->and(ProposalItem::count())->toBe(250);
+});
+
+it('preserves rows via old items_json when validation fails', function (): void {
+    $doctor = Doctor::factory()->create();
+    $this->actingAsDoctor($doctor, 2026, FormularySessionService::ACCESS_FULL);
+
+    $items = [
+        ['medicine_name' => 'Obat Satu 10 Mg', 'sik2_medicine_code' => '', 'active_ingredient' => 'Bahan Aktif Satu', 'principal_name' => 'Sanbe', 'clinical_justification' => 'Alasan klinis obat satu'],
+        ['medicine_name' => '', 'sik2_medicine_code' => '', 'active_ingredient' => '', 'principal_name' => 'Kalbe', 'clinical_justification' => ''],
+    ];
+
+    $response = $this->from(route('proposals.create'))->post(route('proposals.store'), [
+        'notes' => 'Catatan penting yang harus tetap ada',
+        'items_json' => json_encode($items, JSON_THROW_ON_ERROR),
+    ]);
+
+    $response->assertRedirect(route('proposals.create'))
+        ->assertSessionHasErrors(['items.1.medicine_name']);
+
+    $this->followRedirects($response)
+        ->assertSee('Obat Satu 10 Mg')
+        ->assertSee('Bahan Aktif Satu')
+        ->assertSee('Catatan penting yang harus tetap ada')
+        ->assertSee('Alasan klinis obat satu');
+});
+
+it('rejects malformed, non-list, and empty items_json', function (string $payload): void {
+    $doctor = Doctor::factory()->create();
+    $this->actingAsDoctor($doctor, 2026, FormularySessionService::ACCESS_FULL);
+
+    $this->post(route('proposals.store'), ['items_json' => $payload])
+        ->assertSessionHasErrors(['items']);
+
+    expect(Proposal::count())->toBe(0);
+})->with(['{invalid', '{"medicine_name":"Obat A"}', '[]']);
+
+it('renders draft storage error banner on form and clears draft key on recap after submit', function (): void {
+    $doctor = Doctor::factory()->create();
+    $this->actingAsDoctor($doctor, 2026, FormularySessionService::ACCESS_FULL);
+
+    $this->get(route('proposals.create'))
+        ->assertOk()
+        ->assertSee('x-show="draftSaveError"', false);
+
+    $draftKey = "formulary_draft_v2_{$doctor->id}_2026";
+
+    $response = $this->post(route('proposals.store'), [
+        'items_json' => json_encode([
+            [
+                'medicine_name' => 'Obat Uji Draft Purge',
+                'sik2_medicine_code' => '',
+                'active_ingredient' => '',
+                'principal_name' => 'Sanbe',
+                'clinical_justification' => '',
+            ],
+        ], JSON_THROW_ON_ERROR),
+    ]);
+
+    $response->assertRedirect(route('proposals.index'));
+
+    $this->followRedirects($response)
+        ->assertOk()
+        ->assertSee('localStorage.removeItem('.json_encode($draftKey).')', false);
+});
+
+it('uses at most 2 medicines queries when storing 250 items via items_json', function (): void {
+    $doctor = Doctor::factory()->create();
+    $this->actingAsDoctor($doctor, 2026, FormularySessionService::ACCESS_FULL);
+
+    Medicine::factory()->create([
+        'sik2_code' => 'BATCH-1',
+        'name' => 'Obat Batch 1 10 Mg',
+        'active_ingredient' => 'Batch Active 1',
+        'base_price' => 15000,
+        'purchase_price' => 12000,
+        'is_active' => true,
+    ]);
+
+    $items = [];
+    for ($i = 1; $i <= 250; $i++) {
+        $items[] = [
+            'medicine_name' => "Obat Batch {$i} 10 Mg",
+            'sik2_medicine_code' => $i === 1 ? 'BATCH-1' : '',
+            'active_ingredient' => '',
+            'principal_name' => 'Sanbe',
+            'clinical_justification' => '',
+        ];
+    }
+
+    DB::flushQueryLog();
+    DB::enableQueryLog();
+
+    $this->post(route('proposals.store'), [
+        'items_json' => json_encode($items, JSON_THROW_ON_ERROR),
+    ])->assertRedirect(route('proposals.index'));
+
+    $medicineQueries = array_filter(
+        DB::getQueryLog(),
+        fn (array $q): bool => preg_match('/from\s+["`]?medicines["`]?/i', $q['query']) === 1
+    );
+
+    expect(count($medicineQueries))->toBeLessThanOrEqual(2)
+        ->and(ProposalItem::count())->toBe(250);
+
+    $first = ProposalItem::where('medicine_name', 'Obat Batch 1 10 Mg')->firstOrFail();
+    expect($first->sik2_medicine_code)->toBe('BATCH-1')
+        ->and((float) $first->base_price)->toBe(15000.0)
+        ->and($first->active_ingredient)->toBe('Batch Active 1');
 });

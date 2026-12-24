@@ -1,8 +1,19 @@
 <x-layout :title="'Formulir Usulan Obat Formularium'" :activeTab="'form'">
+    @php
+        $defaultItem = [['medicine_name' => '', 'sik2_medicine_code' => '', 'active_ingredient' => '', 'principal_name' => '', 'clinical_justification' => '']];
+        $initialItems = old('items');
+        if (! is_array($initialItems) && is_string(old('items_json'))) {
+            $decodedOldItems = json_decode(old('items_json'), true);
+            $initialItems = (json_last_error() === JSON_ERROR_NONE && is_array($decodedOldItems) && array_is_list($decodedOldItems))
+                ? $decodedOldItems
+                : null;
+        }
+        $initialItems = is_array($initialItems) && count($initialItems) > 0 ? $initialItems : $defaultItem;
+    @endphp
     <!-- Safe JSON Data Carrier for Alpine Component -->
     <script id="proposal-form-data" type="application/json">
         {!! json_encode([
-            'initialItems' => old('items', [['medicine_name' => '', 'sik2_medicine_code' => '', 'active_ingredient' => '', 'principal_name' => '', 'clinical_justification' => '']]),
+            'initialItems' => $initialItems,
             'initialNotes' => old('notes', ''),
             'hasOldInput' => session()->hasOldInput(),
             'hasFlashSuccess' => session()->has('submitted_summary'),
@@ -61,6 +72,17 @@
             </button>
         </div>
 
+        <!-- Draft Storage Quota / Unavailable Warning Banner -->
+        <div x-show="draftSaveError"
+             x-transition.opacity
+             class="rounded-xl bg-rose-50 border border-rose-200 p-3.5 flex items-start gap-2.5 text-xs text-rose-900 shadow-xs"
+             style="display: none;">
+            <svg class="w-4 h-4 text-rose-600 shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
+            </svg>
+            <span x-text="draftSaveError"></span>
+        </div>
+
         <form id="proposal-form"
               method="POST"
               action="{{ route('proposals.store') }}"
@@ -69,6 +91,7 @@
               @keydown.meta.enter.prevent="openCommitModal()"
               class="space-y-6 pb-16 sm:pb-0">
             @csrf
+            <input type="hidden" name="items_json" x-ref="itemsJson">
 
             <!-- Card Header Form: Identitas Dokter & Tanggal (Readonly dari Sesi) -->
             <div class="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-5 sm:p-6">
@@ -149,8 +172,6 @@
                                 </button>
                             </div>
 
-                            <input type="hidden" :name="`items[${index}][sik2_medicine_code]`" :value="item.sik2_medicine_code || ''">
-
                             <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
                                 <!-- Medicine Autocomplete -->
                                 <div class="relative"
@@ -160,7 +181,6 @@
                                         Nama Obat &amp; Bentuk Sediaan <span class="text-rose-500">*</span>
                                     </label>
                                     <input type="text"
-                                           :name="`items[${index}][medicine_name]`"
                                            x-model="item.medicine_name"
                                            data-medicine-input
                                            @input="handleInput($event)"
@@ -210,7 +230,6 @@
                                         Bahan Aktif / Kandungan <span class="text-slate-400 text-[11px] font-normal">(Opsional)</span>
                                     </label>
                                     <input type="text"
-                                           :name="`items[${index}][active_ingredient]`"
                                            x-model="item.active_ingredient"
                                            @input="item.autoFilledIngredient = false"
                                            maxlength="255"
@@ -227,7 +246,6 @@
                                         Nama Principle / Pabrik <span class="text-slate-400 text-[11px] font-normal">(Opsional)</span>
                                     </label>
                                     <input type="text"
-                                           :name="`items[${index}][principal_name]`"
                                            x-model="item.principal_name"
                                            @input="handleInput($event)"
                                            @keydown.arrow-down.prevent="navigateDown()"
@@ -259,8 +277,7 @@
                                 <label class="block text-xs font-medium text-slate-700 mb-1">
                                     Alasan Klinis / Justifikasi Pengusulan <span class="text-slate-400 text-[11px] font-normal">(Opsional)</span>
                                 </label>
-                                <textarea :name="`items[${index}][clinical_justification]`"
-                                          x-model="item.clinical_justification"
+                                <textarea x-model="item.clinical_justification"
                                           rows="2"
                                           maxlength="2000"
                                           placeholder="Uraikan efikasi, keunggulan dibanding formularium lama, atau urgensi terapi..."
@@ -295,7 +312,6 @@
                 <div class="mt-4 pt-3 flex flex-col sm:flex-row items-center justify-between gap-3 border-t border-slate-100">
                     <button type="button"
                             @click="addItem()"
-                            :disabled="items.length >= 50"
                             class="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl border border-dashed border-emerald-600/60 bg-emerald-50/50 hover:bg-emerald-50 text-emerald-800 text-xs font-semibold transition-all cursor-pointer">
                         <svg class="w-4 h-4 text-emerald-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4" />

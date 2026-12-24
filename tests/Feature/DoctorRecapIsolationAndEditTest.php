@@ -366,3 +366,22 @@ it('clears stale sik2_medicine_code and SIMRS prices when admin changes medicine
         ->and((float) $item->base_price)->toBe(25000.0)
         ->and((float) $item->purchase_price)->toBe(20000.0);
 });
+
+it('allows a doctor with 50 items to add a 51st item', function (): void {
+    $doc = Doctor::factory()->create();
+    $proposal = Proposal::create([
+        'doctor_id' => $doc->id,
+        'doctor_name' => $doc->name,
+        'proposal_date' => '2026-11-10',
+        'period_year' => 2026,
+    ]);
+    for ($i = 1; $i <= 50; $i++) {
+        $proposal->items()->create(['medicine_name' => "Obat Lama {$i}", 'review_status' => ProposalItem::STATUS_PENDING]);
+    }
+
+    $this->actingAsDoctor($doc, 2026, FormularySessionService::ACCESS_FULL);
+
+    $this->postJson(route('proposals.items.store'), ['medicine_name' => 'Obat Ke-51'])->assertCreated();
+
+    expect(ProposalItem::where('proposal_id', $proposal->id)->count())->toBe(51);
+});

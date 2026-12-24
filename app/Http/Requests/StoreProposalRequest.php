@@ -26,6 +26,12 @@ class StoreProposalRequest extends FormRequest
     {
         $rawNotes = $this->input('notes');
         $rawItems = $this->input('items');
+        if (! is_array($rawItems) && is_string($this->input('items_json'))) {
+            $decoded = json_decode($this->input('items_json'), true);
+            $rawItems = (json_last_error() === JSON_ERROR_NONE && is_array($decoded) && array_is_list($decoded))
+                ? $decoded
+                : [];
+        }
 
         $normalizedNotes = is_string($rawNotes) ? TextNormalizer::collapseWhitespace($rawNotes) : null;
         if ($normalizedNotes === '') {
@@ -87,7 +93,7 @@ class StoreProposalRequest extends FormRequest
     {
         return [
             'notes' => ['nullable', 'string', 'max:2000'],
-            'items' => ['required', 'array', 'min:1', 'max:50'],
+            'items' => ['required', 'array', 'min:1'],
             'items.*.medicine_name' => ['required', 'string', 'max:255'],
             'items.*.sik2_medicine_code' => ['nullable', 'string', 'max:32'],
             'items.*.active_ingredient' => ['nullable', 'string', 'max:255'],
@@ -147,7 +153,6 @@ class StoreProposalRequest extends FormRequest
             'notes.max' => 'Catatan tambahan pengusul maksimal 2.000 karakter.',
             'items.required' => 'Minimal 1 obat harus diusulkan.',
             'items.min' => 'Minimal 1 obat harus diusulkan.',
-            'items.max' => 'Maksimal 50 obat per formulir usulan.',
             'items.*.medicine_name.required' => 'Nama obat wajib diisi.',
             'items.*.active_ingredient.max' => 'Bahan aktif maksimal 255 karakter.',
             'items.*.clinical_justification.max' => 'Alasan klinis usulan maksimal 2.000 karakter.',

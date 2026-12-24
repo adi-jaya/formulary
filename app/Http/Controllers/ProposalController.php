@@ -87,12 +87,10 @@ class ProposalController extends Controller
         $proposalDate = $now->toDateString();
         $periodMonth = (int) $now->format('n');
 
+        $snapshots = $this->snapshotResolver->resolveMany($validated['items']);
         $resolvedItems = [];
-        foreach ($validated['items'] as $item) {
-            $snapshot = $this->snapshotResolver->resolve(
-                $item['sik2_medicine_code'] ?? null,
-                $item['medicine_name']
-            );
+        foreach ($validated['items'] as $index => $item) {
+            $snapshot = $snapshots[$index];
 
             $activeIngredient = $item['active_ingredient'] ?? null;
             if ($activeIngredient === null || $activeIngredient === '') {

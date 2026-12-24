@@ -412,4 +412,13 @@
             };
         }
     </script>
+    @if ((session('submitted_summary') || $currentPeriodProposal !== null) && ! empty($draftKey))
+        <script>
+            try {
+                localStorage.removeItem(@json($draftKey));
+            } catch (e) {
+                // ignore storage errors
+            }
+        </script>
+    @endif
 </x-layout>

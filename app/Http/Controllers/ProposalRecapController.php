@@ -80,6 +80,7 @@ class ProposalRecapController extends Controller
             'canEdit' => $canEdit,
             'sessionPeriodYear' => $sessionPeriodYear,
             'currentPeriodProposal' => $currentPeriodProposal,
+            'draftKey' => $doctorId !== null ? "formulary_draft_v2_{$doctorId}_{$sessionPeriodYear}" : null,
         ]);
     }
 

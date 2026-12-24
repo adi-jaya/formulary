@@ -45,6 +45,8 @@ Alpine.data('proposalForm', () => {
         submitting: false,
         showCommitModal: false,
         duplicateError: '',
+        duplicateKeys: {},
+        draftSaveError: '',
         isKeyboardVisible: false,
 
         // Draft Management State
@@ -90,9 +92,12 @@ Alpine.data('proposalForm', () => {
                 }
             }
 
+            this.rebuildDuplicateKeys();
+
             this.$watch('notes', () => this.scheduleAutoSave());
             this.$watch('items', () => {
                 this.duplicateError = '';
+                this.rebuildDuplicateKeys();
                 this.scheduleAutoSave();
             }, { deep: true });
 
@@ -124,21 +129,36 @@ Alpine.data('proposalForm', () => {
             return (name || '').trim().replace(/\s+/g, ' ').toLowerCase();
         },
 
+        rebuildDuplicateKeys() {
+            const counts = Object.create(null);
+            for (const it of this.items) {
+                const key = this.normalizeMedicineKey(it?.medicine_name);
+                if (!key) continue;
+                counts[key] = (counts[key] || 0) + 1;
+            }
+
+            const nextDupes = {};
+            for (const key in counts) {
+                if (counts[key] >= 2) {
+                    nextDupes[key] = true;
+                }
+            }
+
+            const prevKeys = Object.keys(this.duplicateKeys);
+            const nextKeys = Object.keys(nextDupes);
+            if (prevKeys.length !== nextKeys.length || nextKeys.some((k) => !this.duplicateKeys[k])) {
+                this.duplicateKeys = nextDupes;
+            }
+        },
+
         isDuplicate(index) {
-            const currentKey = this.normalizeMedicineKey(this.items[index]?.medicine_name);
-            if (!currentKey) return false;
-            return this.items.some((it, idx) => idx !== index && this.normalizeMedicineKey(it.medicine_name) === currentKey);
+            const key = this.normalizeMedicineKey(this.items[index]?.medicine_name);
+            return Boolean(key && this.duplicateKeys[key]);
         },
 
         hasDuplicates() {
-            const seen = new Set();
-            for (const it of this.items) {
-                const key = this.normalizeMedicineKey(it.medicine_name);
-                if (!key) continue;
-                if (seen.has(key)) return true;
-                seen.add(key);
-            }
-            return false;
+            this.rebuildDuplicateKeys();
+            return Object.keys(this.duplicateKeys).length > 0;
         },
 
         isFormEmpty() {
@@ -165,6 +185,7 @@ Alpine.data('proposalForm', () => {
             try {
                 if (this.isFormEmpty()) {
                     localStorage.removeItem(this.storageKey);
+                    this.draftSaveError = '';
                     return;
                 }
 
@@ -174,8 +195,16 @@ Alpine.data('proposalForm', () => {
                     savedAt: Date.now(),
                 };
                 localStorage.setItem(this.storageKey, JSON.stringify(payload));
+                this.draftSaveError = '';
             } catch (e) {
                 console.warn('Failed to save draft to localStorage', e);
+                try {
+                    localStorage.removeItem(this.storageKey);
+                } catch (_) {
+                    // ignore secondary storage errors
+                }
+                this.isDraftRestored = false;
+                this.draftSaveError = 'Penyimpanan draf otomatis di browser penuh atau tidak tersedia. Draf lama dihapus agar tidak keliru; mohon jangan menutup halaman ini sebelum menekan Kirim Usulan.';
             }
         },
 
@@ -189,7 +218,9 @@ Alpine.data('proposalForm', () => {
             this.notes = '';
             this.items = [emptyItem()];
             this.isDraftRestored = false;
+            this.draftSaveError = '';
             this.duplicateError = '';
+            this.rebuildDuplicateKeys();
         },
 
         hasUnsavedChanges() {
@@ -229,26 +260,39 @@ Alpine.data('proposalForm', () => {
             const form = document.getElementById('proposal-form');
             if (!form) return;
 
+            if (this.$refs.itemsJson) {
+                const payloadItems = this.items.map(({
+                    medicine_name,
+                    sik2_medicine_code,
+                    active_ingredient,
+                    principal_name,
+                    clinical_justification,
+                }) => ({
+                    medicine_name,
+                    sik2_medicine_code,
+                    active_ingredient,
+                    principal_name,
+                    clinical_justification,
+                }));
+                this.$refs.itemsJson.value = JSON.stringify(payloadItems);
+            }
+
+            clearTimeout(this.autoSaveTimer);
+            this.saveDraft();
+
             this.showCommitModal = false;
             this.submitting = true;
-            try {
-                localStorage.removeItem(this.storageKey);
-            } catch (e) {
-                // ignore storage errors
-            }
             form.submit();
         },
 
         addItem() {
-            if (this.items.length < 50) {
-                this.items.push(emptyItem());
-                this.$nextTick(() => {
-                    const inputs = document.querySelectorAll('[data-medicine-input]');
-                    if (inputs.length > 0) {
-                        inputs[inputs.length - 1].focus();
-                    }
-                });
-            }
+            this.items.push(emptyItem());
+            this.$nextTick(() => {
+                const inputs = document.querySelectorAll('[data-medicine-input]');
+                if (inputs.length > 0) {
+                    inputs[inputs.length - 1].focus();
+                }
+            });
         },
 
         removeItem(index) {

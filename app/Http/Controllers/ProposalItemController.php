@@ -50,13 +50,6 @@ class ProposalItemController extends Controller
             ], 422);
         }
 
-        if ($proposal->items()->count() >= 50) {
-            return response()->json([
-                'success' => false,
-                'message' => 'Maksimal 50 item obat per formulir usulan.',
-            ], 422);
-        }
-
         /** @var array{medicine_name: string, sik2_medicine_code: ?string, active_ingredient: ?string, principal_name: ?string, clinical_justification: ?string} $validated */
         $validated = $request->validated();
 
