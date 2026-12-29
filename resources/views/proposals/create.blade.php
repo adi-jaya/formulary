@@ -18,6 +18,8 @@
             'hasOldInput' => session()->hasOldInput(),
             'hasFlashSuccess' => session()->has('submitted_summary'),
             'draftKey' => "formulary_draft_v2_{$doctorId}_{$periodYear}",
+            'keepAliveUrl' => route('auth.keep-alive'),
+            'gateUrl' => route('auth.gate'),
         ], JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) !!}
     </script>
 
@@ -39,6 +41,50 @@
                 </ul>
             </div>
         @endif
+
+        @if (session('info'))
+            <div class="rounded-2xl bg-sky-50 border border-sky-200 p-4 text-sky-900 text-xs font-medium shadow-xs flex items-start gap-2.5">
+                <svg class="w-4 h-4 text-sky-600 shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                </svg>
+                <span>{{ session('info') }}</span>
+            </div>
+        @endif
+
+        <!-- Session Expired Banner -->
+        <div x-show="sessionExpired"
+             x-transition.opacity
+             class="rounded-2xl bg-amber-50 border border-amber-300 p-4 text-amber-950 text-xs shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+             style="display: none;">
+            <div class="flex items-start gap-2.5">
+                <svg class="w-5 h-5 text-amber-600 shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+                </svg>
+                <div class="space-y-0.5">
+                    <p class="font-bold text-amber-950">Sesi Login Telah Berakhir</p>
+                    <p class="text-amber-900 leading-relaxed">
+                        Sesi Anda telah berakhir, namun draf usulan Anda sudah tersimpan otomatis di perangkat ini.
+                        Silakan login ulang dengan passcode — isian Anda akan dipulihkan otomatis.
+                    </p>
+                </div>
+            </div>
+            <button type="button"
+                    @click="goToRelogin()"
+                    class="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-semibold text-xs shrink-0 shadow-xs transition-colors cursor-pointer">
+                Login Ulang &amp; Pulihkan Draf
+            </button>
+        </div>
+
+        <!-- Network / Submit Error Alert -->
+        <div x-show="submitError"
+             x-transition.opacity
+             class="rounded-2xl bg-rose-50 border border-rose-200 p-4 text-rose-900 text-xs font-medium shadow-xs flex items-start gap-2.5"
+             style="display: none;">
+            <svg class="w-5 h-5 text-rose-600 shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
+            </svg>
+            <span x-text="submitError"></span>
+        </div>
 
         <!-- Client-side Duplicate Alert -->
         <div x-show="duplicateError"

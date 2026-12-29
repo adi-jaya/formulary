@@ -1,12 +1,25 @@
 import './bootstrap';
 import Alpine from 'alpinejs';
 
+const syncCsrfToken = (token) => {
+    if (!token || typeof token !== 'string') return;
+    const meta = document.querySelector('meta[name="csrf-token"]');
+    if (meta) {
+        meta.setAttribute('content', token);
+    }
+    document.querySelectorAll('input[name="_token"]').forEach((el) => {
+        el.value = token;
+    });
+};
+
 Alpine.data('proposalForm', () => {
     let initialData = {
         initialItems: [],
         initialNotes: '',
         hasOldInput: false,
         hasFlashSuccess: false,
+        keepAliveUrl: '/auth/keep-alive',
+        gateUrl: '/gate',
     };
     const dataElement = document.getElementById('proposal-form-data');
     if (dataElement && dataElement.textContent) {
@@ -53,6 +66,15 @@ Alpine.data('proposalForm', () => {
         storageKey: initialData.draftKey || 'formulary_draft_v2',
         isDraftRestored: false,
         autoSaveTimer: null,
+
+        // Session & CSRF Resilience State
+        sessionExpired: false,
+        submitError: '',
+        allowUnload: false,
+        keepAliveUrl: initialData.keepAliveUrl || '/auth/keep-alive',
+        gateUrl: initialData.gateUrl || '/gate',
+        keepAliveTimer: null,
+        lastKeepAliveAt: Date.now(),
 
         init() {
             if (initialData.hasFlashSuccess) {
@@ -102,12 +124,39 @@ Alpine.data('proposalForm', () => {
             }, { deep: true });
 
             window.addEventListener('beforeunload', (e) => {
-                if (this.submitting) return;
+                if (this.submitting || this.allowUnload) return;
                 if (this.hasUnsavedChanges()) {
                     e.preventDefault();
                     e.returnValue = '';
                 }
             });
+
+            document.addEventListener('visibilitychange', () => {
+                if (
+                    document.visibilityState === 'visible' &&
+                    !this.sessionExpired &&
+                    !this.submitting &&
+                    Date.now() - this.lastKeepAliveAt > 60_000
+                ) {
+                    this.syncSessionToken({ silentNetworkError: true });
+                }
+            });
+
+            window.addEventListener('pageshow', (event) => {
+                if (event.persisted && !this.sessionExpired) {
+                    this.syncSessionToken({ silentNetworkError: true });
+                }
+            });
+
+            window.addEventListener('formulary:session-expired', () => {
+                this.handleSessionExpired();
+            });
+
+            this.keepAliveTimer = setInterval(() => {
+                if (document.visibilityState === 'visible' && !this.sessionExpired && !this.submitting) {
+                    this.syncSessionToken({ silentNetworkError: true });
+                }
+            }, 10 * 60 * 1000);
 
             if (window.visualViewport) {
                 let baseHeight = window.visualViewport.height;
@@ -255,7 +304,65 @@ Alpine.data('proposalForm', () => {
             this.showCommitModal = true;
         },
 
-        confirmSubmit() {
+        handleSessionExpired() {
+            clearTimeout(this.autoSaveTimer);
+            this.saveDraft();
+            this.sessionExpired = true;
+            this.showCommitModal = false;
+            this.submitting = false;
+            if (this.keepAliveTimer) {
+                clearInterval(this.keepAliveTimer);
+                this.keepAliveTimer = null;
+            }
+        },
+
+        async syncSessionToken({ silentNetworkError = true } = {}) {
+            const controller = new AbortController();
+            const timeoutId = setTimeout(() => controller.abort(), 8000);
+
+            try {
+                const res = await fetch(this.keepAliveUrl, {
+                    method: 'GET',
+                    headers: {
+                        Accept: 'application/json',
+                    },
+                    cache: 'no-store',
+                    credentials: 'same-origin',
+                    signal: controller.signal,
+                });
+
+                if (res.status === 401) {
+                    this.handleSessionExpired();
+                    return 'expired';
+                }
+
+                if (!res.ok) {
+                    return silentNetworkError ? 'error' : 'network_error';
+                }
+
+                const data = await res.json().catch(() => null);
+                if (data && typeof data.csrf_token === 'string' && data.csrf_token !== '') {
+                    syncCsrfToken(data.csrf_token);
+                }
+
+                this.sessionExpired = false;
+                this.lastKeepAliveAt = Date.now();
+                return 'ok';
+            } catch (_) {
+                return silentNetworkError ? 'error' : 'network_error';
+            } finally {
+                clearTimeout(timeoutId);
+            }
+        },
+
+        goToRelogin() {
+            clearTimeout(this.autoSaveTimer);
+            this.saveDraft();
+            this.allowUnload = true;
+            window.location.href = this.gateUrl;
+        },
+
+        async confirmSubmit() {
             if (this.submitting) return;
             const form = document.getElementById('proposal-form');
             if (!form) return;
@@ -282,6 +389,19 @@ Alpine.data('proposalForm', () => {
 
             this.showCommitModal = false;
             this.submitting = true;
+            this.submitError = '';
+
+            const status = await this.syncSessionToken({ silentNetworkError: false });
+            if (status === 'expired') {
+                this.submitting = false;
+                return;
+            }
+            if (status !== 'ok') {
+                this.submitting = false;
+                this.submitError = 'Koneksi internet sedang terganggu. Draf Anda aman tersimpan di perangkat ini — silakan coba kirim kembali saat sinyal stabil.';
+                return;
+            }
+
             form.submit();
         },
 
@@ -341,8 +461,17 @@ Alpine.data('medicineAutocomplete', (item) => ({
             fetch(`/api/suggestions/medicines?q=${encodeURIComponent(val)}`, {
                 signal: this.abortController.signal,
             })
-                .then((res) => res.json())
+                .then((res) => {
+                    if (res.status === 401) {
+                        window.dispatchEvent(new CustomEvent('formulary:session-expired'));
+                        this.suggestions = [];
+                        this.isOpen = false;
+                        return null;
+                    }
+                    return res.json();
+                })
                 .then((json) => {
+                    if (!json) return;
                     if ((item.medicine_name || '').trim().length < 1) {
                         this.suggestions = [];
                         this.isOpen = false;
@@ -436,8 +565,17 @@ Alpine.data('principalAutocomplete', (item) => ({
             fetch(`/api/suggestions/principals?q=${encodeURIComponent(val)}`, {
                 signal: this.abortController.signal,
             })
-                .then((res) => res.json())
+                .then((res) => {
+                    if (res.status === 401) {
+                        window.dispatchEvent(new CustomEvent('formulary:session-expired'));
+                        this.suggestions = [];
+                        this.isOpen = false;
+                        return null;
+                    }
+                    return res.json();
+                })
                 .then((json) => {
+                    if (!json) return;
                     if ((item.principal_name || '').trim().length < 1) {
                         this.suggestions = [];
                         this.isOpen = false;

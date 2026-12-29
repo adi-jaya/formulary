@@ -107,6 +107,14 @@ class PasscodeAuthController extends Controller
         return redirect()->route('auth.gate');
     }
 
+    public function keepAlive(Request $request): JsonResponse
+    {
+        return response()->json([
+            'authenticated' => true,
+            'csrf_token' => $request->session()->token(),
+        ])->header('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+    }
+
     public function updateReviewerName(Request $request, FormularySessionService $session): JsonResponse|RedirectResponse
     {
         $validated = $request->validate(

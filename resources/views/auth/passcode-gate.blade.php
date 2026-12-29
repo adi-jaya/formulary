@@ -115,7 +115,11 @@
                         return;
                     }
 
-                    if (response.status === 429) {
+                    if (response.status === 419) {
+                        this.errorMessage = 'Halaman login telah kedaluwarsa. Memuat ulang halaman...';
+                        setTimeout(() => window.location.reload(), 900);
+                        return;
+                    } else if (response.status === 429) {
                         this.errorMessage = 'Terlalu banyak percobaan passcode. Silakan tunggu 1 menit.';
                     } else {
                         this.errorMessage = data.message || 'Passcode tidak valid. Silakan coba lagi.';
@@ -157,6 +161,18 @@
 
                 <!-- Passcode Entry Form -->
                 <form x-show="welcomeMessage === ''" @submit.prevent="submitPasscode" class="space-y-6">
+                    @if (session('info'))
+                        <div class="rounded-xl bg-sky-50 border border-sky-200 px-4 py-3 text-xs text-sky-900 font-medium leading-relaxed">
+                            {{ session('info') }}
+                        </div>
+                    @endif
+
+                    @if (session('error'))
+                        <div class="rounded-xl bg-rose-50 border border-rose-200 px-4 py-3 text-xs text-rose-700 font-medium leading-relaxed">
+                            {{ session('error') }}
+                        </div>
+                    @endif
+
                     <div class="text-center space-y-1">
                         <h2 class="text-base font-semibold text-slate-800">Masukkan Passcode 6 Digit</h2>
                         <p class="text-xs text-slate-500">

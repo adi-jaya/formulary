@@ -344,6 +344,10 @@
                     this.showItemModal = true;
                 },
 
+                csrfToken() {
+                    return document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '{{ csrf_token() }}';
+                },
+
                 submitItem() {
                     this.saving = true;
                     this.modalError = '';
@@ -358,7 +362,7 @@
                         headers: {
                             'Content-Type': 'application/json',
                             'Accept': 'application/json',
-                            'X-CSRF-TOKEN': '{{ csrf_token() }}'
+                            'X-CSRF-TOKEN': this.csrfToken()
                         },
                         body: JSON.stringify({
                             medicine_name: this.formItem.medicine_name,
@@ -370,10 +374,15 @@
                     })
                     .then(async (res) => {
                         const data = await res.json().catch(() => ({}));
-                        return { ok: res.ok, data };
+                        return { status: res.status, ok: res.ok, data };
                     })
-                    .then(({ ok, data }) => {
+                    .then(({ status, ok, data }) => {
                         this.saving = false;
+                        if (status === 401 || status === 419) {
+                            this.modalError = 'Sesi Anda telah berakhir. Mengarahkan ke halaman login...';
+                            setTimeout(() => { window.location.href = '{{ route("auth.gate") }}'; }, 800);
+                            return;
+                        }
                         if (ok && data.success) {
                             window.location.reload();
                         } else {
@@ -393,14 +402,19 @@
                         method: 'DELETE',
                         headers: {
                             'Accept': 'application/json',
-                            'X-CSRF-TOKEN': '{{ csrf_token() }}'
+                            'X-CSRF-TOKEN': this.csrfToken()
                         }
                     })
                     .then(async (res) => {
                         const data = await res.json().catch(() => ({}));
-                        return { ok: res.ok, data };
+                        return { status: res.status, ok: res.ok, data };
                     })
-                    .then(({ ok, data }) => {
+                    .then(({ status, ok, data }) => {
+                        if (status === 401 || status === 419) {
+                            alert('Sesi Anda telah berakhir. Mengarahkan ke halaman login...');
+                            window.location.href = '{{ route("auth.gate") }}';
+                            return;
+                        }
                         if (ok && data.success) {
                             window.location.reload();
                         } else {

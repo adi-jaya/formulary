@@ -22,6 +22,9 @@ Route::post('/auth/logout', [PasscodeAuthController::class, 'logout'])->name('au
 Route::post('/auth/reviewer-name', [PasscodeAuthController::class, 'updateReviewerName'])
     ->middleware(['formulary.auth', 'formulary.admin'])
     ->name('auth.reviewer-name.update');
+Route::get('/auth/keep-alive', [PasscodeAuthController::class, 'keepAlive'])
+    ->middleware(['formulary.auth', 'throttle:30,1'])
+    ->name('auth.keep-alive');
 
 Route::middleware(['formulary.auth', 'formulary.admin'])->prefix('management')->name('management.')->group(function (): void {
     Route::get('/', [FormularyManagementController::class, 'index'])->name('index');
